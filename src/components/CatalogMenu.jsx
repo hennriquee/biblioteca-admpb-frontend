@@ -8,7 +8,13 @@ import {
   IconMessage,
   IconWhatsapp,
 } from "./Icons.jsx";
-import { LIBRARY_CONTACT_URL, WHATSAPP_GROUP } from "../utils/support.js";
+import { IconMapPin } from "./MoreIcons.jsx";
+import {
+  CHURCH_ADDRESS,
+  CHURCH_MAPS_URL,
+  LIBRARY_CONTACT_URL,
+  WHATSAPP_GROUP,
+} from "../utils/support.js";
 
 /**
  * Menu "Participe" do acervo publico: o botao ao lado do titulo do /catalogo
@@ -106,6 +112,38 @@ export default function CatalogMenu({
           <span className="pubmenu__text">
             <strong>Entre no nosso grupo do WhatsApp</strong>
             <small>Acompanhe as nossas novidades</small>
+          </span>
+          <IconExternal
+            className="pubmenu__out"
+            width={16}
+            height={16}
+            aria-hidden="true"
+          />
+        </a>
+
+        {/* Onde a igreja (e a biblioteca) fica: abre o Google Maps. */}
+        <a
+          className="pubmenu__item"
+          href={CHURCH_MAPS_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={
+            "Endereço da igreja: " +
+            CHURCH_ADDRESS.street +
+            ", " +
+            CHURCH_ADDRESS.district +
+            ". Abrir no Google Maps"
+          }
+        >
+          <span className="pubmenu__icon">
+            <IconMapPin width={20} height={20} />
+          </span>
+          <span className="pubmenu__text">
+            <strong>Endereço da igreja</strong>
+            <small>
+              {CHURCH_ADDRESS.street} · {CHURCH_ADDRESS.district}
+            </small>
+            <small className="pubmenu__hint">Abrir no Google Maps</small>
           </span>
           <IconExternal
             className="pubmenu__out"

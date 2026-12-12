@@ -10,6 +10,8 @@ import CoverPicker from "../components/CoverPicker.jsx";
 import CategoryPicker from "../components/CategoryPicker.jsx";
 import ListSkeleton from "../components/ListSkeleton.jsx";
 import RegisterRequestModal from "../components/RegisterRequestModal.jsx";
+import IsbnScanner from "../components/IsbnScanner.jsx";
+import { checkTypedIsbn } from "../utils/isbn.js";
 import { findCategory } from "../utils/categories.js";
 import { matchesPanelBook } from "../utils/bookFilter.js";
 import { useBookList } from "../hooks/useBookList.js";
@@ -18,6 +20,7 @@ import { useRefresh } from "../utils/refresh.js";
 import { formatBookTitle } from "../utils/bookTitle.js";
 import { parseCoverInput } from "../api/imageSearch.js";
 import {
+  IconBarcode,
   IconCrown,
   IconLoans,
   IconPlus,
@@ -196,6 +199,23 @@ export default function Books() {
   screenRef.current = { selected: selected?._id || null, creating };
   const [isbnInput, setIsbnInput] = useState("");
   const [lookupState, setLookupState] = useState("idle"); // idle | loading | found | manual
+  // Leitor do codigo de barras pela camera.
+  const [scannerOpen, setScannerOpen] = useState(false);
+  // ISBN digitado cuja conta do ultimo digito nao fecha: avisa antes de
+  // buscar ({ isbn, text }).
+  const [isbnWarning, setIsbnWarning] = useState(null);
+  // Cada busca de ISBN ganha um numero; a resposta de uma busca que ficou
+  // para tras (cadastro fechado e aberto de novo, outro livro em edicao)
+  // nao preenche a ficha de agora.
+  const lookupSeqRef = useRef(0);
+  // Celular/tablet (toque).
+  const touchFirst = useMemo(() => {
+    try {
+      return window.matchMedia("(pointer: coarse)").matches;
+    } catch {
+      return false;
+    }
+  }, []);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -251,9 +271,19 @@ export default function Books() {
   const groups = useMemo(() => groupByLetter(items), [items]);
   const isFiltering = Boolean(search.trim() || categoryFilter || statusFilter);
 
+  function closeCreate() {
+    // Uma busca de ISBN ainda em andamento nao abre nada depois de fechar.
+    lookupSeqRef.current += 1;
+    setScannerOpen(false);
+    setCreating(false);
+  }
+
   function openCreate() {
+    lookupSeqRef.current += 1;
     setForm(emptyForm);
     setIsbnInput("");
+    setIsbnWarning(null);
+    setScannerOpen(false);
     setLookupState("idle");
     setEditingId(null);
     setLoanedNow(0);
@@ -280,24 +310,48 @@ export default function Books() {
     setForm((f) => ({ ...f, cover: parsed.value, coverImage: "" }));
   }
 
-  async function handleLookup(event) {
+  // ISBN digitado: confere antes de buscar. ISBN com o ultimo digito que nao
+  // fecha a conta so pede confirmacao (ha livros impressos assim); o que
+  // claramente nao e ISBN (ex.: ISSN) nao busca.
+  function handleLookup(event) {
     event.preventDefault();
-    const isbn = isbnInput.replace(/[^0-9Xx]/g, "");
-    if (isbn.length !== 10 && isbn.length !== 13) {
-      notify("O ISBN precisa ter 10 ou 13 dígitos.", "error");
+    if (lookupState === "loading") return;
+    const checked = checkTypedIsbn(isbnInput);
+    if (!checked.ok) {
+      setIsbnWarning(null);
+      notify(checked.error, "error");
       return;
     }
+    if (checked.warning && isbnWarning?.isbn !== checked.isbn) {
+      setIsbnWarning({ isbn: checked.isbn, text: checked.warning });
+      return;
+    }
+    runLookup(checked.isbn);
+  }
 
+  // ISBN lido pela camera: ja vem conferido (978/979 e digito certo).
+  function handleScanned(isbn) {
+    setScannerOpen(false);
+    setIsbnInput(isbn);
+    runLookup(isbn);
+  }
+
+  async function runLookup(isbn) {
+    const seq = ++lookupSeqRef.current;
+    const current = () => seq === lookupSeqRef.current && mountedRef.current;
+    setIsbnWarning(null);
     setLookupState("loading");
     try {
       const data = await api("/api/books/lookup/" + isbn);
+      if (!current()) return;
       if (data.alreadyRegistered) {
         setLookupState("idle");
         // Em vez de só barrar, oferece alterar a quantidade do livro que já existe.
         try {
-          setDuplicateBook(await api("/api/books/" + data.existingId));
+          const existing = await api("/api/books/" + data.existingId);
+          if (current()) setDuplicateBook(existing);
         } catch {
-          notify("Esse livro já está no acervo.", "error");
+          if (current()) notify("Esse livro já está no acervo.", "error");
         }
         return;
       }
@@ -317,6 +371,7 @@ export default function Books() {
       });
       setLookupState("found");
     } catch (error) {
+      if (!current()) return;
       notify(error.message, "error");
       setForm({ ...emptyForm, isbn });
       setLookupState("manual");
@@ -324,6 +379,8 @@ export default function Books() {
   }
 
   function startEdit(book) {
+    lookupSeqRef.current += 1;
+    setScannerOpen(false);
     setForm({
       isbn: book.isbn || "",
       title: book.title || "",
@@ -744,10 +801,16 @@ export default function Books() {
         }}
       />
 
+      <IsbnScanner
+        open={creating && scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onDetected={handleScanned}
+      />
+
       {/* Modal de cadastro / edicao */}
       <Modal
         open={creating}
-        onClose={() => setCreating(false)}
+        onClose={closeCreate}
         title={editingId ? "Editar livro" : "Cadastrar livro"}
         footer={
           lookupState === "found" || lookupState === "manual" ? (
@@ -755,7 +818,7 @@ export default function Books() {
               <button
                 type="button"
                 className="btn btn--ghost"
-                onClick={() => setCreating(false)}
+                onClick={closeCreate}
               >
                 Cancelar
               </button>
@@ -778,32 +841,68 @@ export default function Books() {
         {lookupState === "idle" || lookupState === "loading" ? (
           <form className="isbn-step" onSubmit={handleLookup}>
             <p className="muted">
-              Digite o ISBN e a ficha do livro vem preenchida automaticamente.
+              Leia o código de barras com a câmera ou digite o ISBN: a ficha
+              do livro vem preenchida automaticamente.
             </p>
+            <button
+              type="button"
+              className="btn btn--primary btn--block"
+              onClick={() => {
+                setIsbnWarning(null);
+                setScannerOpen(true);
+              }}
+              disabled={lookupState === "loading"}
+            >
+              <IconBarcode width={19} height={19} />
+              Ler código de barras
+            </button>
+            <div className="isbn-step__or" aria-hidden="true">
+              ou digite
+            </div>
             <label className="field">
               <span>ISBN</span>
               <input
                 type="text"
                 inputMode="numeric"
                 value={isbnInput}
-                onChange={(e) => setIsbnInput(e.target.value)}
-                autoFocus
+                onChange={(e) => {
+                  setIsbnInput(e.target.value);
+                  setIsbnWarning(null);
+                }}
+                readOnly={lookupState === "loading"}
+                // No celular o teclado abrindo sozinho cobriria o botao da
+                // camera; no computador o cursor ja fica no campo (e um
+                // leitor de codigo de barras USB "digita" direto nele).
+                autoFocus={!touchFirst}
               />
             </label>
+            {isbnWarning ? (
+              <p className="isbn-step__warn" role="alert">
+                {isbnWarning.text} Se o número está igual ao do livro, toque
+                em “Buscar mesmo assim”.
+              </p>
+            ) : null}
             <button
               type="submit"
-              className="btn btn--primary btn--block"
+              className={
+                "btn btn--block " + (isbnWarning ? "btn--primary" : "btn--ghost")
+              }
               disabled={lookupState === "loading"}
             >
               {lookupState === "loading"
                 ? "Procurando…"
-                : "Buscar dados do livro"}
+                : isbnWarning
+                  ? "Buscar mesmo assim"
+                  : "Buscar dados do livro"}
             </button>
             <button
               type="button"
               className="linkish"
               onClick={() => {
-                setForm({ ...emptyForm, isbn: isbnInput });
+                // Uma busca em andamento nao preenche mais a ficha.
+                lookupSeqRef.current += 1;
+                setIsbnWarning(null);
+                setForm({ ...emptyForm, isbn: isbnInput.trim() });
                 setLookupState("manual");
               }}
             >

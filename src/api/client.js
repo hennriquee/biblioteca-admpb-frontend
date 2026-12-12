@@ -218,3 +218,73 @@ export async function api(path, options = {}) {
 export function publicApi(path, options = {}) {
   return api(path, { ...options, auth: false });
 }
+
+// ---------- Arquivos (Conversas do WhatsApp) ----------
+// Foto, audio e afins das conversas so saem para quem entrou no painel: o
+// navegador nao manda o token sozinho num <img>/<audio>, entao o arquivo vem
+// por aqui (com o token e o passe, como as outras chamadas) e vira um
+// endereco local (blob:) para a tela.
+
+async function rawRequest(path, { method = "GET", body, headers = {}, signal } = {}) {
+  const all = { ...headers };
+  const token = getToken();
+  if (token) all.Authorization = "Bearer " + token;
+  const pass = getSitePass();
+  if (pass) all[PASS_HEADER] = pass;
+  let response;
+  try {
+    response = await fetch(BASE_URL + path, { method, body, headers: all, signal });
+  } catch (error) {
+    if (error?.name === "AbortError" || error?.name === "TimeoutError") {
+      throw new ApiError("O envio demorou demais. Tente de novo.", 0, { code: "TIMEOUT" });
+    }
+    throw new ApiError(
+      "Não foi possível conectar ao servidor. Verifique sua internet. Aguarde um tempo e tente novamente.",
+      0,
+      { code: "NETWORK_ERROR" },
+    );
+  }
+  if (!response.ok) {
+    let data = null;
+    try {
+      data = JSON.parse(await response.text());
+    } catch {
+      data = null;
+    }
+    if (response.status === 403 && data?.code === "CAPTCHA_REQUIRED" && getSitePass() === pass) {
+      setSitePass(null);
+      window.dispatchEvent(new Event(SITE_PASS_EVENT));
+    }
+    if (response.status === 401 && getToken() === token) {
+      setToken(null);
+      window.location.href = "/login";
+    }
+    throw new ApiError((data && data.error) || fallbackMessage(response.status), response.status, data);
+  }
+  return response;
+}
+
+/** O arquivo (Blob) de um endereco da API que pede login. */
+export async function apiBlob(path, options = {}) {
+  const response = await rawRequest(path, options);
+  return response.blob();
+}
+
+/**
+ * Sobe um arquivo (o corpo e o proprio arquivo) e devolve o JSON da resposta.
+ * Vai como application/octet-stream: o tipo de verdade vai no endereco.
+ */
+export async function apiUpload(path, blob, { signal } = {}) {
+  const response = await rawRequest(path, {
+    method: "POST",
+    body: blob,
+    headers: { "Content-Type": "application/octet-stream" },
+    signal,
+  });
+  const text = await response.text();
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}

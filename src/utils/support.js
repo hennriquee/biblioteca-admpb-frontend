@@ -30,6 +30,18 @@ export const WHATSAPP_GROUP =
 // utils/whatsapp.js).
 export const LIBRARY_CONTACT_WHATSAPP = "13657963315";
 
+// ENDERECO DA IGREJA (onde a biblioteca fica), no menu Participe, com o link
+// para o Google Maps (no celular abre o aplicativo de mapas). A cidade vai so
+// na busca do mapa, para o alfinete cair no lugar certo; mudou de endereco ou
+// a cidade nao e esta? Troque so aqui.
+export const CHURCH_ADDRESS = {
+  street: "Rua Rio Grande do Sul, 1030",
+  district: "Bairro Brasil",
+  mapsQuery: "Rua Rio Grande do Sul, 1030 - Brasil, Uberlândia - MG",
+};
+export const CHURCH_MAPS_URL =
+  "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(CHURCH_ADDRESS.mapsQuery);
+
 export const LIBRARY_CONTACT_URL =
   "https://wa.me/" +
   LIBRARY_CONTACT_WHATSAPP +

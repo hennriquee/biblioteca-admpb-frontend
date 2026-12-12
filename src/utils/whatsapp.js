@@ -77,8 +77,9 @@ export function chargeBlockReason(loan) {
   }
   const next = nextChargeAt(loan);
   if (next) {
+    // (so o primeiro nome de quem cobrou, como nas Conversas)
     return (
-      (loan.overdueSentByName || "Alguém") +
+      (String(loan.overdueSentByName || "").trim().split(/\s+/)[0] || "Alguém") +
       " já cobrou em " +
       formatDate(loan.overdueSentAt) +
       ". Nova cobrança liberada em " +

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { IconLink, IconTrash } from "./Icons.jsx";
+import { IconBell, IconLink, IconTrash } from "./Icons.jsx";
 
 /**
  * Menu de uma conversa da lista (Conversas): abre ao SEGURAR a conversa no
@@ -13,11 +13,13 @@ import { IconLink, IconTrash } from "./Icons.jsx";
  * - anchor: a linha que abriu o menu (rolar o que a contem fecha o menu)
  * - onClose(devolverFoco): fechou sem escolher
  * - onCopy(chat), onDelete(chat)
+ * - onToggleAuto(chat): liga/desliga o aviso automatico de atraso para esta
+ *   pessoa (chat.autoOff = desligado)
  *
  * Fecha com Esc, Tab, toque/clique fora, rolagem ou mudanca de tamanho da
  * janela. Setas sobem e descem entre as opcoes.
  */
-export default function ChatRowMenu({ menu, anchor, onClose, onCopy, onDelete }) {
+export default function ChatRowMenu({ menu, anchor, onClose, onCopy, onDelete, onToggleAuto }) {
   const anchorRef = useRef(anchor);
   anchorRef.current = anchor;
   const ref = useRef(null);
@@ -117,6 +119,12 @@ export default function ChatRowMenu({ menu, anchor, onClose, onCopy, onDelete })
         <IconLink width={18} height={18} aria-hidden="true" />
         Copiar link da conversa
       </button>
+      {onToggleAuto && menu.chat?.autoOff !== null && menu.chat?.autoOff !== undefined ? (
+        <button type="button" role="menuitem" className="rowmenu__item" onClick={() => onToggleAuto(menu.chat)}>
+          <IconBell width={18} height={18} aria-hidden="true" />
+          {menu.chat.autoOff ? "Voltar a mandar aviso de atraso" : "Não mandar aviso automático"}
+        </button>
+      ) : null}
       <button
         type="button"
         role="menuitem"

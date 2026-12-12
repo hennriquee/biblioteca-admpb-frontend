@@ -18,6 +18,7 @@ import { formatBookTitle } from "../utils/bookTitle.js";
 import { formatDate, loanProgress } from "../utils/dates.js";
 import { useRefresh } from "../utils/refresh.js";
 import { copyText } from "../utils/clipboard.js";
+import { useChatAvatar } from "../utils/waMedia.js";
 import {
   canCharge,
   chargeBlockReason,
@@ -60,6 +61,8 @@ const LONG_PRESS_MS = 500;
 function ChatRow({ chat, active, menuOpen, onMenu }) {
   const title = chatTitle(chat);
   const unread = chat.unread || 0;
+  // Foto do cadastro; sem ela, a do perfil do WhatsApp (quando a pessoa mostra).
+  const photo = useChatAvatar(chat);
   // Toque segurado: { x, y, timer }. suppress: o toque que abriu o menu nao
   // abre a conversa ao soltar o dedo.
   const press = useRef(null);
@@ -150,7 +153,7 @@ function ChatRow({ chat, active, menuOpen, onMenu }) {
           }
         }}
       >
-        <Avatar src={chat.person?.photo} name={title} size={46} decorative />
+        <Avatar src={photo} name={title} size={46} decorative />
         <span className="chatrow__body">
           <span className="chatrow__top">
             <strong>{title}</strong>
@@ -447,6 +450,27 @@ export default function Conversations() {
     if (restoreFocus) menuRowRef.current?.focus({ preventScroll: true });
   }
 
+  // O aviso automatico do primeiro atraso: liga/desliga para esta pessoa.
+  async function toggleAuto(chat) {
+    setMenu(null);
+    menuRowRef.current?.focus({ preventScroll: true });
+    try {
+      const data = await api("/api/whatsapp/chats/" + chat._id + "/auto-notices", {
+        method: "POST",
+        body: { on: Boolean(chat.autoOff) },
+      });
+      if (data?.chat) handleChatChange(data.chat);
+      notify(
+        data?.chat?.autoOff
+          ? "Pronto: esta pessoa não recebe mais o aviso automático de atraso."
+          : "Pronto: o aviso automático de atraso volta a valer para esta pessoa.",
+        "success",
+      );
+    } catch (error) {
+      notify(error.message, "error");
+    }
+  }
+
   async function copyLink(chat) {
     setMenu(null);
     menuRowRef.current?.focus({ preventScroll: true });
@@ -617,7 +641,7 @@ export default function Conversations() {
         title: "Cobrança registrada",
         detail:
           "Ficou no nome de " +
-          (chargeDone.overdueSentByName || "quem enviou") +
+          (String(chargeDone.overdueSentByName || "").trim().split(/\s+/)[0] || "quem enviou") +
           (next ? ". Uma nova cobrança só pode sair a partir de " + formatDate(next) + "." : "."),
       };
     }
@@ -767,7 +791,8 @@ export default function Conversations() {
 
           {/* (lido pelo leitor de tela em cada conversa: aria-describedby) */}
           <p id="chatrow-menu-hint" className="sr-only">
-            Para copiar o link ou apagar, segure a conversa ou use Shift+F10.
+            Para copiar o link, ligar ou desligar o aviso automático de atraso ou apagar, segure a
+            conversa ou use Shift+F10.
           </p>
 
           <div className="chatlist__scroll">
@@ -945,6 +970,7 @@ export default function Conversations() {
         anchor={menuRowRef.current}
         onClose={closeMenu}
         onCopy={copyLink}
+        onToggleAuto={toggleAuto}
         onDelete={(chat) => askDelete(chat, menuRowRef.current)}
       />
 

@@ -1,11 +1,26 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { api } from "../api/client.js";
+import { api, apiUpload } from "../api/client.js";
 import Avatar from "./Avatar.jsx";
 import { useToast } from "./Toast.jsx";
 import RegisterRequestModal from "./RegisterRequestModal.jsx";
-import { IconChevronLeft, IconSend, IconTimer, IconTrash } from "./Icons.jsx";
+import ChatMedia from "./ChatMedia.jsx";
+import ReactionMenu from "./ReactionMenu.jsx";
+import VoiceRecorder from "./VoiceRecorder.jsx";
+import AttachPreview from "./AttachPreview.jsx";
+import { IconCamera, IconChevronLeft, IconImage, IconSend, IconTimer, IconTrash } from "./Icons.jsx";
+import { IconFile, IconMic, IconPaperclip, IconSmilePlus } from "./MoreIcons.jsx";
+import { copyText } from "../utils/clipboard.js";
+import {
+  canRecord,
+  formatSeconds,
+  prepareDocument,
+  prepareImage,
+  PrepareError,
+  prepareVideo,
+  useChatAvatar,
+} from "../utils/waMedia.js";
 import {
   dayKey,
   dayLabel,
@@ -19,6 +34,11 @@ import { WHATSAPP_REFRESH_EVENT } from "../hooks/useWhatsappStatus.js";
 // Quanto a tela espera a resposta de um envio antes de dar "Sem confirmação"
 // (o servidor desiste em bem menos: fila + "digitando…" + 25 s do WhatsApp).
 const SEND_WAIT_MS = 90 * 1000;
+// Arquivo: o WhatsApp sobe o arquivo antes de mandar (o servidor espera ate 90 s).
+const MEDIA_SEND_WAIT_MS = 150 * 1000;
+const UPLOAD_WAIT_MS = 120 * 1000;
+// Segurar a mensagem por este tempo (celular) abre as reacoes.
+const LONG_PRESS_MS = 450;
 
 // Identidade de cada mensagem enviada (ver send): repetir a mesma nunca envia
 // duas vezes.
@@ -204,22 +224,136 @@ function Ticks({ status, errorCode }) {
   );
 }
 
-function Message({ message, onApprove, approving }) {
-  const mine = message.fromMe;
-  const label = KIND_LABEL[message.kind];
+// As reacoes embaixo do balao (a da pessoa e a da biblioteca), como no WhatsApp.
+function Reactions({ reactions, who }) {
+  const them = reactions?.them || "";
+  const me = reactions?.me || "";
+  if (!them && !me) return null;
+  const label = [
+    them ? (who || "A pessoa") + " reagiu com " + them : "",
+    me ? (reactions.meBy ? reactions.meBy : "A biblioteca") + " reagiu com " + me : "",
+  ]
+    .filter(Boolean)
+    .join("; ");
   return (
-    <div className={"msg " + (mine ? "msg--me" : "msg--them")}>
+    <span className="msg__reacts" role="img" aria-label={label} title={label}>
+      {them === me ? (
+        <>
+          {them}
+          <small>2</small>
+        </>
+      ) : (
+        <>
+          {them}
+          {me}
+        </>
+      )}
+    </span>
+  );
+}
+
+// Arquivo da mensagem que ja tem lugar proprio (o resto e so o aviso).
+const SHOWN_KINDS = new Set(["image", "sticker", "audio", "video", "document"]);
+
+function Message({ message, onApprove, approving, onUpdate, onMenu, menuOpen, canReact, who, notify }) {
+  const mine = message.fromMe;
+  const shown = Boolean(message.media) && SHOWN_KINDS.has(message.kind);
+  const label = shown ? "" : KIND_LABEL[message.kind];
+  const sticker = message.kind === "sticker" && shown;
+  // Segurar (celular): { x, y, timer }. suppress: o toque que abriu as reacoes
+  // nao "clica" no que estava embaixo ao soltar o dedo.
+  const press = useRef(null);
+  const suppress = useRef(false);
+  const bubbleRef = useRef(null);
+
+  function cancelPress() {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+  }
+  useEffect(() => cancelPress, []);
+
+  function open(point) {
+    if (message.deleted || !onMenu) return;
+    onMenu(message, point, bubbleRef.current);
+  }
+
+  function onPointerDown(event) {
+    suppress.current = false;
+    cancelPress();
+    if (event.pointerType === "mouse" || message.deleted) return;
+    const x = event.clientX;
+    const y = event.clientY;
+    press.current = {
+      x,
+      y,
+      timer: setTimeout(() => {
+        press.current = null;
+        suppress.current = true;
+        navigator.vibrate?.(12);
+        open({ x, y });
+      }, LONG_PRESS_MS),
+    };
+  }
+
+  function onPointerMove(event) {
+    if (press.current && Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > 10) {
+      cancelPress();
+    }
+  }
+
+  function onContextMenu(event) {
+    if (message.deleted) return;
+    // (no Android o "segurar" tambem chega aqui; no computador, o botao direito)
+    event.preventDefault();
+    const touch = Boolean(press.current) || suppress.current;
+    cancelPress();
+    if (menuOpen) return;
+    if (touch) suppress.current = true;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const fromKeyboard = event.clientX === 0 && event.clientY === 0;
+    open(fromKeyboard ? { x: rect.left + rect.width / 2, y: rect.top } : { x: event.clientX, y: event.clientY });
+  }
+
+  const reacted = Boolean(message.reactions?.them || message.reactions?.me);
+  return (
+    <div className={"msg " + (mine ? "msg--me" : "msg--them") + (reacted ? " msg--reacted" : "")}>
       <div
+        ref={bubbleRef}
         className={
           "msg__bubble" +
           (message.charge ? " msg__bubble--charge" : "") +
-          (message.auto ? " msg__bubble--auto" : "")
+          (message.auto ? " msg__bubble--auto" : "") +
+          (shown && message.kind !== "audio" && message.kind !== "document" ? " msg__bubble--media" : "") +
+          (sticker ? " msg__bubble--sticker" : "") +
+          (menuOpen ? " is-menu" : "")
         }
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={cancelPress}
+        onPointerCancel={cancelPress}
+        onPointerLeave={cancelPress}
+        onContextMenu={onContextMenu}
+        onClickCapture={(event) => {
+          if (suppress.current) {
+            event.preventDefault();
+            event.stopPropagation();
+            suppress.current = false;
+          }
+        }}
+        onKeyDown={(event) => {
+          // Shift+F10 / tecla de menu numa mensagem focada (Tab)
+          if ((event.key === "F10" && event.shiftKey) || event.key === "ContextMenu") {
+            event.preventDefault();
+            const rect = event.currentTarget.getBoundingClientRect();
+            open({ x: rect.left + rect.width / 2, y: rect.top });
+          }
+        }}
       >
         {message.deleted ? (
           <em className="msg__deleted">Mensagem apagada</em>
         ) : (
           <>
+            {shown ? <ChatMedia message={message} onUpdate={onUpdate} notify={notify} /> : null}
             {label ? <span className="msg__kind">{label}</span> : null}
             {message.text ? (
               <span className="msg__text">
@@ -250,9 +384,73 @@ function Message({ message, onApprove, approving }) {
             <Ticks status={message.status} errorCode={message.errorCode} />
           ) : null}
         </span>
+        <Reactions reactions={message.reactions} who={who} />
       </div>
+      {/* Computador: o botao de reagir aparece ao passar o mouse. */}
+      {!message.deleted && canReact ? (
+        <button
+          type="button"
+          className="msg__reactbtn"
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            open({ x: rect.left + rect.width / 2, y: rect.top });
+          }}
+          aria-label="Reagir ou copiar"
+          title="Reagir"
+        >
+          <IconSmilePlus width={18} height={18} aria-hidden="true" />
+        </button>
+      ) : null}
     </div>
   );
+}
+
+// O arquivo que esta saindo (ainda sem confirmacao do WhatsApp).
+function OutgoingMedia({ media }) {
+  if (media.sendAs === "image" || media.sendAs === "video") {
+    const ratio = media.width && media.height ? media.width / media.height : 1;
+    const src =
+      media.sendAs === "image" && media.previewUrl
+        ? media.previewUrl
+        : media.thumb
+          ? "data:image/jpeg;base64," + media.thumb
+          : "";
+    return (
+      <span className="waimage waimage--empty" style={{ aspectRatio: String(Math.max(0.5, Math.min(2, ratio))) }}>
+        {src ? <img src={src} alt="" className={media.sendAs === "video" ? "waimage__thumb" : ""} /> : null}
+        {media.sendAs === "video" ? (
+          <span className="waimage__over">
+            <span className="wamedia__get">Vídeo{media.seconds ? " · " + formatSeconds(media.seconds) : ""}</span>
+          </span>
+        ) : null}
+      </span>
+    );
+  }
+  if (media.sendAs === "audio") {
+    return (
+      <span className="waout__audio">
+        <IconMic width={18} height={18} aria-hidden="true" />
+        Mensagem de voz{media.seconds ? " · " + formatSeconds(media.seconds) : ""}
+      </span>
+    );
+  }
+  return (
+    <span className="wadoc">
+      <span className="wadoc__icon" aria-hidden="true">
+        <IconFile width={22} height={22} />
+      </span>
+      <span className="wadoc__text">
+        <strong title={media.fileName}>{media.fileName || "Documento"}</strong>
+      </span>
+    </span>
+  );
+}
+
+// O texto para copiar, sem a linha do nome de quem enviou pelo painel.
+function plainText(message) {
+  const text = String(message?.text || "");
+  const body = message?.sentByName ? text.replace(/^\*[^*\n]+:\*\n/, "") : text;
+  return body.replace(/\*([^\s*](?:[^*\n]*[^\s*])?)\*/g, "$1");
 }
 
 export default function ChatThread({
@@ -345,6 +543,27 @@ export default function ChatThread({
 
   const loaded = messages !== null;
   messagesRef.current = messages;
+
+  // Uma mensagem mudou (arquivo baixado, reacao): entra no lugar da antiga.
+  const updateMessage = useCallback((message) => {
+    if (!message?._id) return;
+    setMessages((current) => (current ? mergeMessages(current, [message]) : current));
+  }, []);
+
+  // ---------- reagir (segurar a mensagem) ----------
+  // reactMenu = { message, x, y }; reactAnchorRef = o balao que abriu (o foco
+  // volta para la).
+  const [reactMenu, setReactMenu] = useState(null);
+  const [reacting, setReacting] = useState(false);
+  const reactAnchorRef = useRef(null);
+  const openReactMenu = useCallback((message, point, anchor) => {
+    reactAnchorRef.current = anchor;
+    setReactMenu({ message, x: point.x, y: point.y });
+  }, []);
+  function closeReactMenu(restore) {
+    setReactMenu(null);
+    if (restore) reactAnchorRef.current?.focus?.({ preventScroll: true });
+  }
 
   // ---------- aprovar a solicitacao de uma mensagem ----------
   // approveLink = o que GET /api/requests/link/:token devolveu (o "Registrar
@@ -580,39 +799,98 @@ export default function ChatThread({
   //   enviada) ou a pessoa tocar em "Tentar de novo" / "Descartar".
   const busyOut = Boolean(outgoing);
 
-  async function send(retry = null) {
+  function newItem(fields) {
+    const mine = (messages || []).filter((message) => message.fromMe);
+    return {
+      clientId: newClientId(),
+      chargeLoanId: chargeLoanId || "",
+      // As minhas mensagens que ja estavam na tela: a confirmacao automatica
+      // so aceita uma mais nova que a ultima delas.
+      afterAt: mine.length ? mine[mine.length - 1].at : "",
+      ...fields,
+    };
+  }
+
+  function send(retry = null) {
+    if (retry) return deliver(retry, true);
+    const text = draft.trim();
+    if (!text || busyOut || floorLocked) return undefined;
+    return deliver(newItem({ text }), false);
+  }
+
+  // ARQUIVO (foto, video, documento, audio): o mesmo envio da mensagem de
+  // texto (uma de cada vez, sem duplicar), com o arquivo subindo antes.
+  // file = o que utils/waMedia.js preparou; caption = a legenda.
+  function sendFile(file, caption = "") {
+    if (sendingRef.current || gone || !connected || busyOut || floorLocked) return undefined;
+    const media = {
+      sendAs: file.sendAs,
+      previewUrl: file.previewUrl || "",
+      thumb: file.thumb || "",
+      width: file.width || 0,
+      height: file.height || 0,
+      seconds: file.seconds || 0,
+      waveform: file.waveform || "",
+      fileName: file.fileName || "",
+      mime: file.mime || "",
+      size: file.blob?.size || 0,
+    };
+    return deliver(newItem({ text: caption, media, blob: file.blob }), false);
+  }
+
+  async function deliver(start, retry) {
     if (sendingRef.current || gone || !connected || !onOutgoing) return;
-    let item = retry;
-    if (!item) {
-      const text = draft.trim();
-      if (!text || busyOut || floorLocked) return;
-      const mine = (messages || []).filter((message) => message.fromMe);
-      item = {
-        clientId: newClientId(),
-        text,
-        chargeLoanId: chargeLoanId || "",
-        // As minhas mensagens que ja estavam na tela: a confirmacao automatica
-        // so aceita uma mais nova que a ultima delas.
-        afterAt: mine.length ? mine[mine.length - 1].at : "",
-      };
-    }
-    item = { ...item, state: "sending" };
+    let item = { ...start, state: "sending" };
     sendingRef.current = true;
     setSending(true);
     const id = chatId;
-    onOutgoing(id, item, retry ? retry.clientId : null);
-    if (!retry) onDraftChange(id, "");
+    onOutgoing(id, item, retry ? start.clientId : null);
+    if (!retry && !item.media) onDraftChange(id, "");
     stickRef.current = true;
+    const timeout = (ms) => (typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined);
+    let uploading = false;
     try {
+      // O arquivo sobe primeiro (fica guardado no servidor ate sair).
+      if (item.media && !item.uploadId) {
+        uploading = true;
+        const params = new URLSearchParams({
+          as: item.media.sendAs,
+          name: item.media.fileName || "",
+          type: item.media.mime || "",
+        });
+        const up = await apiUpload("/api/whatsapp/uploads?" + params.toString(), item.blob, {
+          signal: timeout(UPLOAD_WAIT_MS),
+        });
+        uploading = false;
+        if (!up?.uploadId) throw new Error("Não foi possível enviar o arquivo. Tente de novo.");
+        item = {
+          ...item,
+          uploadId: up.uploadId,
+          media: { ...item.media, seconds: up.seconds || item.media.seconds },
+        };
+        onOutgoing(id, item, item.clientId);
+      }
       const result = await api("/api/whatsapp/chats/" + id + "/messages", {
         method: "POST",
         body: {
           text: item.text,
           clientId: item.clientId,
           ...(item.chargeLoanId ? { chargeLoanId: item.chargeLoanId } : {}),
+          ...(item.media
+            ? {
+                media: {
+                  uploadId: item.uploadId,
+                  thumb: item.media.thumb || undefined,
+                  width: item.media.width || undefined,
+                  height: item.media.height || undefined,
+                  seconds: item.media.seconds || undefined,
+                  waveform: item.media.waveform || undefined,
+                },
+              }
+            : {}),
         },
         // Sem resposta neste tempo: "sem confirmação" (pode ter saido).
-        signal: typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(SEND_WAIT_MS) : undefined,
+        signal: timeout(item.media ? MEDIA_SEND_WAIT_MS : SEND_WAIT_MS),
       });
       // (Se a pessoa trocou de conversa no meio, esta tela ja foi desmontada: a
       // mensagem saiu mesmo assim, e o "Enviando…" sai SO da conversa que enviou.)
@@ -623,18 +901,26 @@ export default function ChatThread({
       requestAnimationFrame(() => fieldRef.current?.focus());
     } catch (error) {
       const code = String(error.payload?.code || "");
+      // (o arquivo nem chegou ao servidor: nada saiu)
       const unsure =
-        error.status === 0 ||
-        code === "SEND_TIMEOUT" ||
-        code === "SEND_UNCONFIRMED" ||
-        Boolean(error.payload?.maybeSent) ||
-        (error.status >= 500 && !code);
+        !uploading &&
+        (error.status === 0 ||
+          code === "SEND_TIMEOUT" ||
+          code === "SEND_UNCONFIRMED" ||
+          Boolean(error.payload?.maybeSent) ||
+          (error.status >= 500 && !code));
       // (false: a mensagem ja apareceu na conversa - saiu, nada a avisar)
       // (o proprio balao "Sem confirmação" explica; aviso so na repeticao cedo)
       if (unsure) {
         if (onOutgoing(id, { ...item, state: "unconfirmed" }, item.clientId) && code === "SEND_UNCONFIRMED") {
           notify(error.message, "error");
         }
+      } else if (item.media) {
+        // Arquivo que nao saiu: fica no fim da conversa com "Tentar de novo"
+        // (o arquivo continua guardado) - a nao ser que ele ja tenha sumido.
+        if (code === "UPLOAD_GONE" || !item.uploadId) onOutgoing(id, null, item.clientId);
+        else onOutgoing(id, { ...item, state: "failed", error: error.message }, item.clientId);
+        notify(error.message, "error");
       } else {
         // Nao saiu: o texto volta para o campo (antes do que ja foi escrito
         // depois, se for o caso).
@@ -663,15 +949,21 @@ export default function ChatThread({
   // confirmação" some sozinho (e nunca aparece junto com ela).
   const outgoingId = outgoing?.clientId || "";
   const unconfirmed = outgoing?.state === "unconfirmed";
+  const failed = outgoing?.state === "failed";
   const outgoingArrived = Boolean(
     outgoing &&
+      !failed &&
       messages?.some(
         (message) =>
           message.fromMe &&
           !message.deleted &&
           new Date(message.at).getTime() >
             (outgoing.afterAt ? new Date(outgoing.afterAt).getTime() : 0) &&
-          String(message.text || "").endsWith(outgoing.text),
+          // (arquivo: o mesmo tipo e a mesma legenda; texto: o mesmo texto)
+          (outgoing.media
+            ? message.kind === outgoing.media.sendAs &&
+              (outgoing.text ? String(message.text || "").endsWith(outgoing.text) : !message.text)
+            : String(message.text || "").endsWith(outgoing.text)),
       ),
   );
   useEffect(() => {
@@ -707,6 +999,144 @@ export default function ChatThread({
     if (!outgoing || sendingRef.current) return;
     onOutgoing?.(chatId, null, outgoing.clientId);
     requestAnimationFrame(() => fieldRef.current?.focus());
+  }
+
+  // ---------- reagir ----------
+  // Por que nao da para reagir agora ('' = da).
+  const reactBlocked = gone
+    ? "Esta conversa saiu do painel."
+    : !connected
+      ? waking
+        ? "Conectando o WhatsApp… tente em instantes."
+        : "O WhatsApp da biblioteca não está conectado agora."
+      : floorLocked
+        ? "Outra conversa em andamento: por segurança, uma conversa por vez."
+        : "";
+
+  async function react(emoji) {
+    const target = reactMenu?.message;
+    setReactMenu(null);
+    if (!target || reacting || reactBlocked) return;
+    const before = target.reactions || { me: "", meBy: "", them: "" };
+    if ((before.me || "") === emoji) return;
+    setReacting(true);
+    // Na tela na hora; volta atras se o WhatsApp recusar.
+    updateMessage({ ...target, reactions: { ...before, me: emoji, meBy: "" } });
+    try {
+      const data = await api("/api/whatsapp/messages/" + target._id + "/reaction", {
+        method: "POST",
+        body: { emoji },
+      });
+      if (data?.message) updateMessage(data.message);
+    } catch (error) {
+      updateMessage({ ...target, reactions: before });
+      notify(error.message, "error");
+      if (String(error.payload?.code || "").startsWith("FLOOR")) {
+        window.dispatchEvent(new Event(WHATSAPP_REFRESH_EVENT));
+      }
+    } finally {
+      setReacting(false);
+    }
+  }
+
+  async function copyMessage() {
+    const target = reactMenu?.message;
+    closeReactMenu(true);
+    if (!target) return;
+    const ok = await copyText(plainText(target));
+    notify(ok ? "Texto copiado." : "Não foi possível copiar.", ok ? "success" : "error");
+  }
+
+  // ---------- anexar e gravar ----------
+  const [prepared, setPrepared] = useState(null);
+  const [preparing, setPreparing] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const photoInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
+  const docInputRef = useRef(null);
+  const attachRef = useRef(null);
+  const canWrite = connected && !gone && !floorLocked && !busyOut;
+  const touch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+
+  // Por que nao da para ENVIAR agora ('' = da). A gravacao e a previa do
+  // arquivo NAO somem por isso (a conexao pode voltar em segundos, a outra
+  // conversa pode terminar): o Enviar espera, com o motivo escrito.
+  const sendBlocked = !connected
+    ? waking
+      ? "Conectando o WhatsApp… em instantes dá para enviar."
+      : "O WhatsApp da biblioteca não está conectado agora."
+    : floorLocked
+      ? "Outra conversa em andamento: por segurança, uma conversa por vez."
+      : busyOut
+        ? "Aguarde a mensagem anterior ser enviada."
+        : "";
+
+  // A conversa saiu do painel no meio da gravacao: a gravacao para (avisa).
+  useEffect(() => {
+    if (recording && gone) {
+      setRecording(false);
+      notify("A gravação parou: esta conversa saiu do painel.", "error");
+    }
+  }, [recording, gone, notify]);
+
+  useEffect(() => {
+    if (!attachOpen) return undefined;
+    function onDown(event) {
+      if (!attachRef.current?.contains(event.target)) setAttachOpen(false);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") setAttachOpen(false);
+    }
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [attachOpen]);
+
+  async function onPicked(event, kind) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    setAttachOpen(false);
+    if (!file || preparing) return;
+    setPreparing(true);
+    try {
+      let ready;
+      if (kind === "document") ready = prepareDocument(file);
+      else if (file.type.startsWith("video/")) ready = await prepareVideo(file);
+      else if (file.type.startsWith("image/") || kind === "camera") ready = await prepareImage(file);
+      else ready = prepareDocument(file);
+      if (mountedRef.current) setPrepared(ready);
+      else if (ready.previewUrl) URL.revokeObjectURL(ready.previewUrl);
+    } catch (error) {
+      notify(error instanceof PrepareError ? error.message : "Não foi possível abrir esse arquivo.", "error");
+    } finally {
+      if (mountedRef.current) setPreparing(false);
+    }
+  }
+
+  function cancelPrepared() {
+    if (prepared?.previewUrl) URL.revokeObjectURL(prepared.previewUrl);
+    setPrepared(null);
+    requestAnimationFrame(() => fieldRef.current?.focus());
+  }
+
+  function sendPrepared(caption) {
+    const file = prepared;
+    if (!file) return;
+    // Nao da para enviar agora: a previa (e a legenda) fica aberta.
+    if (sendBlocked || gone || sendingRef.current) {
+      notify(sendBlocked || "Não dá para enviar agora.", "error");
+      return;
+    }
+    setPrepared(null);
+    sendFile(file, caption);
+  }
+
+  function presence(state) {
+    api("/api/whatsapp/chats/" + chatId + "/presence", { method: "POST", body: { state } }).catch(() => {});
   }
 
 // (do robo, desligado em 12/11/2026)
@@ -751,6 +1181,8 @@ export default function ChatThread({
   const name = chat?.person?.fullName || chat?.pushName || "";
   const phone = chat?.phone ? formatStoredPhone(chat.phone) : "";
   const title = name || phone || "Número oculto";
+  // Foto do cadastro; sem ela, a do perfil do WhatsApp.
+  const photo = useChatAvatar(chat);
   // const attendance = chat?.attendance || null; // (robo desligado)
 
   // Mensagens temporarias: o que ja venceu sai da tela (a limpeza do servidor
@@ -776,13 +1208,14 @@ export default function ChatThread({
           <IconChevronLeft width={20} height={20} />
           <span className="sr-only">Voltar</span>
         </button>
-        <Avatar src={chat?.person?.photo} name={title} size={40} decorative />
+        <Avatar src={photo} name={title} size={40} decorative />
         <div className="chathead__who">
           <strong>{title}</strong>
           <small>
             {name && phone ? <span className="nowrap">{phone}</span> : null}
             {chat?.person?.code ? " · cadastro #" + chat.person.code : chat ? " · fora do cadastro" : ""}
             {chat?.shared ? " · número de mais " + chat.shared + " pessoa(s)" : ""}
+            {chat?.autoOff ? " · sem aviso automático" : ""}
           </small>
           {/* Celular estreito: o prazo vem numa linha propria (a pilula ao lado some). */}
           {expiresLabel ? (
@@ -917,7 +1350,17 @@ export default function ChatThread({
                       </span>
                     </div>
                   ) : null}
-                  <Message message={message} onApprove={approve} approving={approving} />
+                  <Message
+                    message={message}
+                    onApprove={approve}
+                    approving={approving}
+                    onUpdate={updateMessage}
+                    onMenu={openReactMenu}
+                    menuOpen={reactMenu?.message?._id === message._id}
+                    canReact={!gone}
+                    who={name ? name.split(/\s+/)[0] : ""}
+                    notify={notify}
+                  />
                 </li>
               );
             })}
@@ -927,9 +1370,33 @@ export default function ChatThread({
         {/* A mensagem que esta saindo (ou que ficou sem confirmacao). */}
         {loaded && !gone && outgoing && !outgoingArrived ? (
           <div className="msg msg--me msg--outgoing" ref={outgoingRef}>
-            <div className={"msg__bubble" + (unconfirmed ? " msg__bubble--unsure" : "")}>
-              <span className="msg__text">{outgoing.text}</span>
-              {unconfirmed ? (
+            <div
+              className={
+                "msg__bubble" +
+                (unconfirmed || failed ? " msg__bubble--unsure" : "") +
+                (outgoing.media && ["image", "video"].includes(outgoing.media.sendAs) ? " msg__bubble--media" : "")
+              }
+            >
+              {outgoing.media ? <OutgoingMedia media={outgoing.media} /> : null}
+              {outgoing.text ? <span className="msg__text">{outgoing.text}</span> : null}
+              {failed ? (
+                <span className="msg__unsure" role="alert">
+                  Não foi enviada{outgoing.error ? ": " + outgoing.error : "."}
+                  <span className="msg__unsureactions">
+                    <button
+                      type="button"
+                      className="linkish"
+                      onClick={() => send(outgoing)}
+                      disabled={sending || !connected || floorLocked}
+                    >
+                      Tentar de novo
+                    </button>
+                    <button type="button" className="linkish" onClick={discardOutgoing} disabled={sending}>
+                      Descartar
+                    </button>
+                  </span>
+                </span>
+              ) : unconfirmed ? (
                 <span className="msg__unsure" role="status">
                   Sem confirmação do WhatsApp. Confira se chegou antes de enviar de novo.
                   <span className="msg__unsureactions">
@@ -1078,7 +1545,7 @@ export default function ChatThread({
                 <>
                   <strong>
                     {"Conversando agora com " + (floor.chatName || "outra pessoa")}
-                    {floor.byName ? " (" + floor.byName + ")" : ""}
+                    {floor.byName ? " (" + (/^(Aviso|Celular)/.test(floor.byName) ? floor.byName : firstName(floor.byName)) + ")" : ""}
                   </strong>
                   <span>
                     Por segurança, uma conversa por vez. Encerre aquela para escrever aqui
@@ -1110,7 +1577,79 @@ export default function ChatThread({
           </p>
         ) : null}
 
+        {recording ? (
+          <VoiceRecorder
+            blocked={sendBlocked}
+            onSend={(voice) => {
+              // (o Enviar do gravador ja fica travado com sendBlocked; isto e a
+              // rede de seguranca: o audio continua no gravador)
+              if (sendBlocked || sendingRef.current) {
+                notify(sendBlocked || "Não dá para enviar agora.", "error");
+                return false;
+              }
+              setRecording(false);
+              sendFile({
+                sendAs: "audio",
+                blob: voice.blob,
+                mime: voice.blob.type,
+                seconds: voice.seconds,
+                waveform: voice.waveform,
+              });
+            }}
+            onCancel={() => {
+              setRecording(false);
+              requestAnimationFrame(() => fieldRef.current?.focus());
+            }}
+            onPresence={presence}
+            onError={(text) => notify(text, "error")}
+          />
+        ) : (
         <div className="composer__row">
+          <div className="composer__attach" ref={attachRef}>
+            <button
+              type="button"
+              className="icon-button composer__clip"
+              onClick={() => setAttachOpen((open) => !open)}
+              disabled={!canWrite || preparing}
+              aria-haspopup="menu"
+              aria-expanded={attachOpen}
+              title="Anexar"
+            >
+              {preparing ? (
+                <span className="wamedia__spin wamedia__spin--sm" aria-hidden="true" />
+              ) : (
+                <IconPaperclip width={21} height={21} aria-hidden="true" />
+              )}
+              <span className="sr-only">Anexar foto, vídeo ou documento</span>
+            </button>
+            {attachOpen ? (
+              <div className="attachmenu" role="menu" aria-label="Anexar">
+                <button type="button" role="menuitem" className="attachmenu__item" onClick={() => photoInputRef.current?.click()}>
+                  <span className="attachmenu__icon attachmenu__icon--photo" aria-hidden="true">
+                    <IconImage width={19} height={19} />
+                  </span>
+                  Foto ou vídeo
+                </button>
+                {touch ? (
+                  <button type="button" role="menuitem" className="attachmenu__item" onClick={() => cameraInputRef.current?.click()}>
+                    <span className="attachmenu__icon attachmenu__icon--camera" aria-hidden="true">
+                      <IconCamera width={19} height={19} />
+                    </span>
+                    Câmera
+                  </button>
+                ) : null}
+                <button type="button" role="menuitem" className="attachmenu__item" onClick={() => docInputRef.current?.click()}>
+                  <span className="attachmenu__icon attachmenu__icon--doc" aria-hidden="true">
+                    <IconFile width={19} height={19} />
+                  </span>
+                  Documento
+                </button>
+              </div>
+            ) : null}
+            <input ref={photoInputRef} type="file" accept="image/*,video/mp4" hidden onChange={(event) => onPicked(event, "photo")} />
+            <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" hidden onChange={(event) => onPicked(event, "camera")} />
+            <input ref={docInputRef} type="file" hidden onChange={(event) => onPicked(event, "document")} />
+          </div>
           <textarea
             ref={fieldRef}
             className="composer__field"
@@ -1139,15 +1678,30 @@ export default function ChatThread({
             aria-label={"Mensagem para " + title}
             enterKeyHint="enter"
           />
-          <button
-            type="submit"
-            className="btn btn--whatsapp composer__send"
-            disabled={!draft.trim() || !connected || busyOut || gone || floorLocked}
-          >
-            <IconSend width={19} height={19} aria-hidden="true" />
-            <span className="sr-only">{sending ? "Enviando" : "Enviar"}</span>
-          </button>
+          {/* Campo vazio: o microfone (como no WhatsApp); com texto, enviar. */}
+          {!draft.trim() && canRecord() ? (
+            <button
+              type="button"
+              className="btn btn--whatsapp composer__send"
+              onClick={() => setRecording(true)}
+              disabled={!canWrite}
+              title="Gravar mensagem de voz"
+            >
+              <IconMic width={20} height={20} aria-hidden="true" />
+              <span className="sr-only">Gravar mensagem de voz</span>
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="btn btn--whatsapp composer__send"
+              disabled={!draft.trim() || !connected || busyOut || gone || floorLocked}
+            >
+              <IconSend width={19} height={19} aria-hidden="true" />
+              <span className="sr-only">{sending ? "Enviando" : "Enviar"}</span>
+            </button>
+          )}
         </div>
+        )}
         {/* (sem confirmacao, o proprio balao explica) */}
         {busyOut && !unconfirmed && draft.trim() ? (
           <small className="composer__wait" role="status">
@@ -1160,6 +1714,18 @@ export default function ChatThread({
           </small>
         ) : null}
       </form>
+
+      <ReactionMenu
+        menu={reactMenu}
+        mine={reactMenu?.message?.reactions?.me || ""}
+        blocked={reactBlocked}
+        busy={reacting}
+        onReact={react}
+        onCopy={copyMessage}
+        onClose={closeReactMenu}
+      />
+
+      <AttachPreview prepared={prepared} who={title} onSend={sendPrepared} onCancel={cancelPrepared} />
 
       {/* "Aprovar solicitação" de uma mensagem: o mesmo registro do link.
           (No corpo da pagina: dentro da conversa ficaria preso a rolagem e

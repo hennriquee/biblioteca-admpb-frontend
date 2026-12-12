@@ -117,6 +117,21 @@ export const IconCamera = (props) => (
   </svg>
 );
 
+// Codigo de barras dentro de uma moldura de mira (leitor do ISBN).
+export const IconBarcode = (props) => (
+  <svg {...base} {...props}>
+    <path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" />
+    <path d="M7.5 8v8M10 8v8M12.5 8v8M16.5 8v8M14.5 8v8" />
+  </svg>
+);
+
+// Raio (lanterna da camera).
+export const IconFlash = (props) => (
+  <svg {...base} {...props}>
+    <path d="M13 3 6 13.5h5L10 21l7-10.5h-5z" />
+  </svg>
+);
+
 export const IconImage = (props) => (
   <svg {...base} {...props}>
     <rect x="4" y="5" width="16" height="14" rx="2" />

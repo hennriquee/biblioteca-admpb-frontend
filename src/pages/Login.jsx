@@ -4,11 +4,11 @@ import { useAuth } from "../context/AuthContext.jsx";
 import ReadingScene from "../components/ReadingScene.jsx";
 import {
   IconBooks,
-  IconChevronLeft,
   IconEye,
   IconEyeOff,
   IconShield,
 } from "../components/Icons.jsx";
+import { IconArrowLeft } from "../components/MoreIcons.jsx";
 
 /**
  * Entrada do site. Dois jeitos de abrir:
@@ -88,9 +88,24 @@ export default function Login({ start = "form" }) {
     />
   );
 
+  // Os campos do login cabem na tela, sem rolar (desde 11/12/2026): no celular
+  // a faixa escura de baixo sai e, em tela baixa, tudo fica mais compacto (ver
+  // ".login--form" em app.css). O "Voltar" fica no canto, fora do formulario.
+  const showBack = !choosing && fromChooser;
   return (
-    <div className="login">
-      <section className="login__panel">
+    <div className={"login " + (choosing ? "login--choose" : "login--form")}>
+      <section className={"login__panel" + (showBack ? " login__panel--back" : "")}>
+        {showBack ? (
+          <button
+            type="button"
+            className="login__back"
+            onClick={() => navigate(-1)}
+            aria-label="Voltar"
+          >
+            <IconArrowLeft width={18} height={18} aria-hidden="true" />
+            <span>Voltar</span>
+          </button>
+        ) : null}
         {choosing ? (
           <div className="login__form login__choose">
             {logo}
@@ -126,16 +141,6 @@ export default function Login({ start = "form" }) {
           </div>
         ) : (
           <form className="login__form" onSubmit={handleSubmit}>
-            {fromChooser ? (
-              <button
-                type="button"
-                className="linkish login__back"
-                onClick={() => navigate(-1)}
-              >
-                <IconChevronLeft width={16} height={16} aria-hidden="true" />
-                Voltar
-              </button>
-            ) : null}
             {logo}
 
             <h1>Entrar na biblioteca</h1>
