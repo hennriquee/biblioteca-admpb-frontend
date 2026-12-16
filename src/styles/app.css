@@ -5650,8 +5650,9 @@ span.avatar--empty {
   font-size: 0.86rem;
   opacity: 0.85;
 }
-/* "Voltar" da tela de login (veio do "Sou administrador"): um botao de
-   verdade no canto de cima, fora do formulario (desde 11/12/2026). */
+/* "Voltar" da tela de login (veio do "Sou administrador"): no canto de cima,
+   fora do formulario (desde 11/12/2026). Desde 15/12/2026 discreto: so o
+   texto sublinhado (a area de toque continua com 40px de altura). */
 .login__back {
   position: absolute;
   top: calc(16px + env(safe-area-inset-top, 0px));
@@ -5659,39 +5660,25 @@ span.avatar--empty {
   z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   height: 40px;
-  padding: 0 16px 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--shadow-card);
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
   font: inherit;
-  font-size: 0.88rem;
-  font-weight: 600;
+  font-size: 0.92rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease;
-}
-.login__back svg {
-  flex: none;
-  transition: transform 0.15s ease;
+  transition: color 0.15s ease;
 }
 .login__back:hover {
-  border-color: var(--clay-line);
-  background: var(--surface-sunk);
-}
-.login__back:hover svg {
-  transform: translateX(-2px);
-}
-.login__back:active {
-  background: var(--clay-wash);
+  color: var(--ink);
 }
 .login__back:focus-visible {
   outline: 2px solid var(--clay);
-  outline-offset: 2px;
+  outline-offset: 0;
+  border-radius: 6px;
 }
 @media (min-width: 860px) {
   .login__back {
@@ -5789,16 +5776,6 @@ span.avatar--empty {
   }
   .login--form .login__public {
     padding-top: 6px;
-  }
-  /* "Voltar" so com a seta (o nome continua para o leitor de tela): nao
-     encosta no titulo em celular deitado estreito (568 px). */
-  .login__back {
-    justify-content: center;
-    width: 40px;
-    padding: 0;
-  }
-  .login__back span {
-    display: none;
   }
 }
 /* Celular em pe baixo, com erro de senha: o erro numa linha curta e, so

@@ -670,7 +670,7 @@ export default function Conversations() {
         detail:
           days +
           (days === 1 ? " dia" : " dias") +
-          " de atraso. A próxima mensagem que você enviar aqui fica registrada como a cobrança, no seu nome.",
+          " de atraso. A próxima mensagem que você enviar aqui fica registrada como a cobrança, no seu nome (a pessoa recebe sem o seu nome).",
         actions: [{ label: "Não registrar como cobrança", onClick: dropCharge }],
       };
     }

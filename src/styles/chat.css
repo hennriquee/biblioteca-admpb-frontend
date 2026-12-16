@@ -1625,6 +1625,79 @@
   font-size: 0.7rem;
   font-weight: 700;
 }
+/* Tocar nas reacoes mostra quem reagiu (desde 15/12/2026): e um botao. */
+button.msg__reacts {
+  margin: 0;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+/* area de toque maior que o desenho (o chip e pequeno) */
+button.msg__reacts::before {
+  content: "";
+  position: absolute;
+  inset: -8px -6px;
+}
+button.msg__reacts:hover,
+button.msg__reacts.is-open {
+  border-color: var(--clay-line);
+  background: var(--surface-sunk);
+}
+button.msg__reacts:focus-visible {
+  outline: 2px solid var(--clay);
+  outline-offset: 1px;
+}
+.reactwho {
+  position: fixed;
+  z-index: 65;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 6px 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+.reactwho:focus {
+  outline: none;
+}
+.reactwho:focus-visible {
+  outline: 2px solid var(--clay);
+  outline-offset: 2px;
+}
+.reactwho__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reactwho__list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px 4px 6px;
+}
+.reactwho__emoji {
+  flex: none;
+  width: 28px;
+  font-size: 1.25rem;
+  line-height: 1;
+  text-align: center;
+}
+.reactwho__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.reactwho__name small {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  font-weight: 400;
+}
 .msg__bubble.is-menu {
   outline: 2px solid var(--clay-line);
   outline-offset: 1px;

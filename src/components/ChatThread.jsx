@@ -225,37 +225,162 @@ function Ticks({ status, errorCode }) {
 }
 
 // As reacoes embaixo do balao (a da pessoa e a da biblioteca), como no WhatsApp.
-function Reactions({ reactions, who }) {
+// As reacoes de uma mensagem. Tocar nelas (desde 15/12/2026) mostra QUEM
+// reagiu: a pessoa da conversa (pelo nome) e/ou o administrador que reagiu
+// pelo painel (ou "Celular da biblioteca", se foi pelo aparelho).
+function Reactions({ reactions, who, contactName }) {
   const them = reactions?.them || "";
   const me = reactions?.me || "";
-  if (!them && !me) return null;
+  const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState(null);
+  const buttonRef = useRef(null);
+  const popRef = useRef(null);
+
+  // Sumiu a reacao com o balao aberto: fecha.
+  const has = Boolean(them || me);
+  useEffect(() => {
+    if (!has) setOpen(false);
+  }, [has]);
+
+  // Em cima do botao; sem espaco, embaixo. Dentro da janela.
+  useLayoutEffect(() => {
+    if (!open) {
+      setPlace(null);
+      return;
+    }
+    const button = buttonRef.current?.getBoundingClientRect();
+    const box = popRef.current?.getBoundingClientRect();
+    if (!button || !box) return;
+    const margin = 8;
+    let top = button.top - box.height - 6;
+    if (top < margin) top = button.bottom + 6;
+    let left = button.left + button.width / 2 - box.width / 2;
+    left = Math.min(Math.max(margin, left), window.innerWidth - margin - box.width);
+    top = Math.min(Math.max(margin, top), window.innerHeight - margin - box.height);
+    setPlace({ left, top });
+  }, [open, them, me]);
+
+  useEffect(() => {
+    if (open && place) popRef.current?.focus({ preventScroll: true });
+  }, [open, place]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    function onPointerDown(event) {
+      if (popRef.current?.contains(event.target) || buttonRef.current?.contains(event.target)) return;
+      setOpen(false);
+    }
+    function onScroll(event) {
+      if (popRef.current?.contains(event.target)) return;
+      setOpen(false);
+    }
+    function onResize() {
+      setOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open]);
+
+  if (!has) return null;
+  const meName = reactions.meBy || "Celular da biblioteca";
+  const themName = contactName || who || "A pessoa";
   const label = [
     them ? (who || "A pessoa") + " reagiu com " + them : "",
     me ? (reactions.meBy ? reactions.meBy : "A biblioteca") + " reagiu com " + me : "",
   ]
     .filter(Boolean)
     .join("; ");
+
+  function close(returnFocus) {
+    setOpen(false);
+    if (returnFocus) buttonRef.current?.focus({ preventScroll: true });
+  }
+
   return (
-    <span className="msg__reacts" role="img" aria-label={label} title={label}>
-      {them === me ? (
-        <>
-          {them}
-          <small>2</small>
-        </>
-      ) : (
-        <>
-          {them}
-          {me}
-        </>
-      )}
-    </span>
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={"msg__reacts" + (open ? " is-open" : "")}
+        aria-label={label + ". Ver quem reagiu"}
+        aria-expanded={open}
+        title="Ver quem reagiu"
+        // (o toque aqui nao e o "segurar" da mensagem nem o menu dela)
+        onPointerDown={(event) => event.stopPropagation()}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpen((value) => !value);
+        }}
+      >
+        {them === me ? (
+          <>
+            {them}
+            <small>2</small>
+          </>
+        ) : (
+          <>
+            {them}
+            {me}
+          </>
+        )}
+      </button>
+      {open
+        ? createPortal(
+            <div
+              ref={popRef}
+              className="reactwho"
+              role="dialog"
+              aria-label="Quem reagiu"
+              tabIndex={-1}
+              style={place ? { left: place.left, top: place.top } : { left: -9999, top: 0, visibility: "hidden" }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" || event.key === "Tab") {
+                  event.preventDefault();
+                  close(true);
+                }
+              }}
+            >
+              <ul className="reactwho__list">
+                {them ? (
+                  <li>
+                    <span className="reactwho__emoji" aria-hidden="true">{them}</span>
+                    <span className="reactwho__name">{themName}</span>
+                    <span className="sr-only"> reagiu com {them}</span>
+                  </li>
+                ) : null}
+                {me ? (
+                  <li>
+                    <span className="reactwho__emoji" aria-hidden="true">{me}</span>
+                    <span className="reactwho__name">
+                      {meName}
+                      {reactions.meBy ? <small> · administrador</small> : null}
+                    </span>
+                    <span className="sr-only"> reagiu com {me}</span>
+                  </li>
+                ) : null}
+              </ul>
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
   );
 }
 
 // Arquivo da mensagem que ja tem lugar proprio (o resto e so o aviso).
 const SHOWN_KINDS = new Set(["image", "sticker", "audio", "video", "document"]);
 
-function Message({ message, onApprove, approving, onUpdate, onMenu, menuOpen, canReact, who, notify }) {
+function Message({ message, onApprove, approving, onUpdate, onMenu, menuOpen, canReact, who, contactName, notify }) {
   const mine = message.fromMe;
   const shown = Boolean(message.media) && SHOWN_KINDS.has(message.kind);
   const label = shown ? "" : KIND_LABEL[message.kind];
@@ -384,7 +509,7 @@ function Message({ message, onApprove, approving, onUpdate, onMenu, menuOpen, ca
             <Ticks status={message.status} errorCode={message.errorCode} />
           ) : null}
         </span>
-        <Reactions reactions={message.reactions} who={who} />
+        <Reactions reactions={message.reactions} who={who} contactName={contactName} />
       </div>
       {/* Computador: o botao de reagir aparece ao passar o mouse. */}
       {!message.deleted && canReact ? (
@@ -777,12 +902,29 @@ export default function ChatThread({
 
   // ---------- escrever ----------
   // O campo cresce com o texto (ate uns 6 linhas) e depois rola.
-  useLayoutEffect(() => {
+  // A altura e border-box: o scrollHeight nao conta a borda, entao ela entra
+  // na conta (sem isso sobravam 2px e aparecia a barra de rolagem com uma
+  // linha so). A barra so aparece quando o texto passa do teto.
+  const fitField = useCallback(() => {
     const field = fieldRef.current;
     if (!field) return;
     field.style.height = "auto";
-    field.style.height = Math.min(field.scrollHeight, 150) + "px";
-  }, [draft, chatId]);
+    // (escondido: nada a medir; fica no tamanho natural)
+    if (!field.getClientRects().length) {
+      field.style.height = "";
+      return;
+    }
+    const border = field.offsetHeight - field.clientHeight;
+    const full = field.scrollHeight + border;
+    field.style.height = Math.min(full, 150) + "px";
+    field.style.overflowY = full > 150 ? "auto" : "hidden";
+  }, []);
+  useLayoutEffect(fitField, [draft, chatId, fitField]);
+  // Largura nova (girar o celular, janela) muda as quebras de linha.
+  useEffect(() => {
+    window.addEventListener("resize", fitField);
+    return () => window.removeEventListener("resize", fitField);
+  }, [fitField]);
 
   // ---------- enviar (uma mensagem de cada vez) ----------
   // A mensagem sai do campo na hora e aparece como "Enviando…" no fim da
@@ -1052,6 +1194,8 @@ export default function ChatThread({
   const [preparing, setPreparing] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
   const [recording, setRecording] = useState(false);
+  // (o campo volta depois da gravacao: mede de novo, com o rascunho que ficou)
+  useLayoutEffect(fitField, [recording, fitField]);
   const photoInputRef = useRef(null);
   const cameraInputRef = useRef(null);
   const docInputRef = useRef(null);
@@ -1359,6 +1503,7 @@ export default function ChatThread({
                     menuOpen={reactMenu?.message?._id === message._id}
                     canReact={!gone}
                     who={name ? name.split(/\s+/)[0] : ""}
+                    contactName={name}
                     notify={notify}
                   />
                 </li>

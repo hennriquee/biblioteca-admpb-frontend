@@ -8,7 +8,6 @@ import {
   IconEyeOff,
   IconShield,
 } from "../components/Icons.jsx";
-import { IconArrowLeft } from "../components/MoreIcons.jsx";
 
 /**
  * Entrada do site. Dois jeitos de abrir:
@@ -100,10 +99,8 @@ export default function Login({ start = "form" }) {
             type="button"
             className="login__back"
             onClick={() => navigate(-1)}
-            aria-label="Voltar"
           >
-            <IconArrowLeft width={18} height={18} aria-hidden="true" />
-            <span>Voltar</span>
+            Voltar
           </button>
         ) : null}
         {choosing ? (
