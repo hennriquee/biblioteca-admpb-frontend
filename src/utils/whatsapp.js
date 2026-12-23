@@ -26,7 +26,8 @@ export function reminderKind(loan) {
 
 // ---------- Cobranca de atraso ----------
 // No maximo uma cobranca a cada 30 dias por emprestimo (a regra vale no
-// servidor: routes/loans.js). O botao so aparece com o livro atrasado.
+// servidor: services/charges.js), contando o AVISO AUTOMATICO do primeiro
+// atraso. O botao so aparece com o livro atrasado.
 export const CHARGE_INTERVAL_DAYS = 30;
 
 // O mesmo numero com e sem o 9 de celular (Brasil e Argentina), como o servidor
@@ -63,6 +64,15 @@ export function nextChargeAt(loan) {
   return next > new Date() ? next : null;
 }
 
+// A ultima cobranca, para a tela: "Cobrado por Fulano em 10/12/2026" ou "Aviso
+// automático enviado em 10/12/2026".
+export function lastChargeText(loan) {
+  if (!loan.overdueSentAt) return "";
+  const day = " em " + formatDate(loan.overdueSentAt);
+  if (loan.overdueSentAuto) return "Aviso automático enviado" + day;
+  return "Cobrado" + (loan.overdueSentByName ? " por " + loan.overdueSentByName : "") + day;
+}
+
 // Pode cobrar agora: em atraso, com WhatsApp e sem cobranca nos ultimos 30 dias.
 export function canCharge(loan) {
   return isLoanOverdue(loan) && Boolean(loan.personPhone) && !nextChargeAt(loan);
@@ -79,8 +89,10 @@ export function chargeBlockReason(loan) {
   if (next) {
     // (so o primeiro nome de quem cobrou, como nas Conversas)
     return (
-      (String(loan.overdueSentByName || "").trim().split(/\s+/)[0] || "Alguém") +
-      " já cobrou em " +
+      (loan.overdueSentAuto
+        ? "O aviso automático de atraso já foi enviado em "
+        : (String(loan.overdueSentByName || "").trim().split(/\s+/)[0] || "Alguém") +
+          " já cobrou em ") +
       formatDate(loan.overdueSentAt) +
       ". Nova cobrança liberada em " +
       formatDate(next) +

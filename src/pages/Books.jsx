@@ -9,6 +9,7 @@ import CoverSearchModal from "../components/CoverSearchModal.jsx";
 import CoverPicker from "../components/CoverPicker.jsx";
 import CategoryPicker from "../components/CategoryPicker.jsx";
 import ListSkeleton from "../components/ListSkeleton.jsx";
+import AutoLoadMore from "../components/AutoLoadMore.jsx";
 import RegisterRequestModal from "../components/RegisterRequestModal.jsx";
 import IsbnScanner from "../components/IsbnScanner.jsx";
 import { checkTypedIsbn } from "../utils/isbn.js";
@@ -125,8 +126,8 @@ export default function Books() {
   const [statusFilter, setStatusFilter] = useState("");
 
   // O acervo e baixado uma vez e os filtros rodam aqui mesmo, na hora (ver
-  // useBookList). "items" e o que esta na tela (10, 20, 30… conforme o
-  // "carregar mais"); "total" e quantos livros o filtro atual encontra.
+  // useBookList). "items" e o que esta na tela (10, 20, 30… conforme a
+  // rolagem); "total" e quantos livros o filtro atual encontra.
   const list = useBookList({
     load: loadBooks,
     filters: {
@@ -652,16 +653,12 @@ export default function Books() {
       ) : null}
 
       {hasMore ? (
-        <div className="loadmore">
-          <button
-            type="button"
-            className="btn btn--ghost"
-            onClick={list.loadMore}
-            disabled={list.loadingMore || list.refreshing}
-          >
-            {list.loadingMore ? "Carregando…" : "Carregar mais livros"}
-          </button>
-        </div>
+        <AutoLoadMore
+          loading={list.loadingMore}
+          paused={list.refreshing}
+          failed={list.moreFailed}
+          onLoad={list.loadMore}
+        />
       ) : null}
 
       {/* Modal de detalhes do livro */}

@@ -11,6 +11,7 @@ import { publicApi } from "../api/client.js";
 import PublicBookModal, { PublicBookRow } from "../components/PublicBook.jsx";
 import CategoryPicker from "../components/CategoryPicker.jsx";
 import ListSkeleton from "../components/ListSkeleton.jsx";
+import AutoLoadMore from "../components/AutoLoadMore.jsx";
 import WelcomeModal from "../components/WelcomeModal.jsx";
 import NewBooksModal from "../components/NewBooksModal.jsx";
 import StaffModal from "../components/StaffModal.jsx";
@@ -36,7 +37,7 @@ import { getLastSeenBooksAt, markBooksSeenNow } from "../utils/newBooksSeen.js";
  * Layout do admin, nao tem nenhum botao de editar/excluir e nunca recebe nome
  * de quem pegou o livro: do emprestimo o servidor manda apenas a contagem de
  * unidades emprestadas e a data combinada de entrega - quando o livro volta
- * para a estante, nunca com quem ele esta. A lista e o "carregar mais" seguem
+ * para a estante, nunca com quem ele esta. A lista e a rolagem seguem
  * o mesmo molde do Acervo.
  */
 
@@ -469,16 +470,12 @@ export default function Catalog() {
         ) : null}
 
         {hasMore ? (
-          <div className="loadmore">
-            <button
-              type="button"
-              className="btn btn--ghost"
-              onClick={list.loadMore}
-              disabled={list.loadingMore || list.refreshing}
-            >
-              {list.loadingMore ? "Carregando…" : "Carregar mais livros"}
-            </button>
-          </div>
+          <AutoLoadMore
+            loading={list.loadingMore}
+            paused={list.refreshing}
+            failed={list.moreFailed}
+            onLoad={list.loadMore}
+          />
         ) : null}
 
         <footer className="pub__foot">

@@ -649,12 +649,14 @@ html[data-app="catalogo"] #root:empty {
   color: var(--gold-strong);
 }
 
-/* Botao "carregar mais 10" da lista paginada do acervo. Fica centralizado
-   e do mesmo tamanho em qualquer largura de tela, sem disputar espaco
-   com o resto do layout. */
+/* Fim da lista do acervo: os pontinhos enquanto a proxima leva vem (ou o
+   "Tentar de novo"), sempre com a mesma altura (components/AutoLoadMore.jsx). */
 .loadmore {
+  position: relative;
   display: flex;
+  align-items: center;
   justify-content: center;
+  min-height: 60px;
   padding: 4px 0 8px;
 }
 .loadmore .btn {
@@ -2491,13 +2493,26 @@ html[data-app="catalogo"] #root:empty {
     transform: translateY(0);
   }
   35% {
-    transform: translateY(-5px);
+    transform: translateY(var(--dot-jump, -5px));
   }
 }
+/* Maiores: no fim da lista de livros. */
+.dots--big {
+  --dot-jump: -11px;
+  gap: 9px;
+  height: 2.5rem;
+  color: var(--ink);
+}
+.dots--big i {
+  width: 10px;
+  height: 10px;
+}
 @media (prefers-reduced-motion: reduce) {
-  /* Sem movimento: os pontos ficam parados, todos da mesma cor. */
+  /* O unico sinal de "estou trabalhando": continua pulando (parado, diria que
+     travou), como os outros indicadores. */
   .dots i {
-    animation: none !important;
+    animation-duration: 1.2s !important;
+    animation-iteration-count: infinite !important;
   }
 }
 

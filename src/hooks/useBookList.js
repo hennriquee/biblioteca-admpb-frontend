@@ -29,6 +29,9 @@ export const PAGE_SIZE = 10;
 // entregue menos por pedido tambem funciona: o resto vem em mais pedidos.)
 const LOCAL_MAX = 300;
 const SNAPSHOT_PAGE = LOCAL_MAX;
+// Com o acervo na memoria a proxima leva sairia na hora: espera isto, para os
+// pontinhos do fim da lista aparecerem (components/AutoLoadMore.jsx).
+const LOCAL_MORE_MS = 600;
 // Lista baixada ha mais tempo que isso e atualizada (em silencio) na proxima
 // troca de filtro, para a situacao dos livros nao ficar velha.
 const STALE_AFTER_MS = 60 * 1000;
@@ -154,6 +157,9 @@ export function useBookList({ load, filters, matches }) {
   );
   const [serverBusy, setServerBusy] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  // A ultima leva falhou (modo servidor): a tela oferece "Tentar de novo".
+  const [moreFailed, setMoreFailed] = useState(false);
+  const moreTimer = useRef(0);
 
   // So a resposta do ultimo pedido vale: as antigas, atrasadas, sao descartadas.
   const snapshotRequest = useRef(0);
@@ -254,6 +260,7 @@ export function useBookList({ load, filters, matches }) {
       if (!isFirstPage) setLoadingMore(true);
       else if (!background) setServerBusy(true);
       setNotice("");
+      setMoreFailed(false);
 
       try {
         let data = await load(pageToLoad, PAGE_SIZE, f);
@@ -261,7 +268,7 @@ export function useBookList({ load, filters, matches }) {
         let received = data.items;
 
         // Restam menos que uma pagina inteira: busca o resto ja, para a lista
-        // aparecer completa de uma vez, sem botao.
+        // aparecer completa de uma vez.
         const left = data.total - pageToLoad * PAGE_SIZE;
         if (left > 0 && left < PAGE_SIZE) {
           try {
@@ -270,8 +277,8 @@ export function useBookList({ load, filters, matches }) {
             received = [...received, ...rest.items];
             data = rest;
           } catch {
-            // Os primeiros ja chegaram: se o resto falhar, o botao
-            // "Carregar mais" tenta de novo.
+            // Os primeiros ja chegaram: se o resto falhar, a proxima leva
+            // (no fim da lista) tenta de novo.
             if (requestId !== serverRequest.current) return;
           }
         }
@@ -294,6 +301,7 @@ export function useBookList({ load, filters, matches }) {
           setServer({ ...NO_SERVER_LIST, key: listKey, error: err.message });
         } else {
           setNotice(err.message);
+          setMoreFailed(true);
         }
       } finally {
         if (requestId === serverRequest.current) {
@@ -337,6 +345,17 @@ export function useBookList({ load, filters, matches }) {
     }
   }, [mode, key, loadSnapshot]);
 
+  // Modo local: trocou o filtro (ou saiu da tela) com uma leva a caminho - ela
+  // era da lista anterior.
+  useEffect(() => {
+    if (mode !== "local") return undefined;
+    return () => {
+      clearTimeout(moreTimer.current);
+      moreTimer.current = 0;
+      setLoadingMore(false);
+    };
+  }, [mode, key]);
+
   const filtered = useMemo(
     () =>
       mode === "local"
@@ -347,7 +366,7 @@ export function useBookList({ load, filters, matches }) {
     [mode, all, key],
   );
 
-  // "Carregar mais" so existe quando ainda restam PAGE_SIZE livros ou mais.
+  // A proxima leva so existe quando ainda restam PAGE_SIZE livros ou mais.
   // Se sobrar menos que isso, eles aparecem junto com o bloco anterior.
   const opened = shown.key === key ? shown.count : PAGE_SIZE;
   const visible =
@@ -396,8 +415,15 @@ export function useBookList({ load, filters, matches }) {
   }
 
   function loadMore() {
-    if (mode === "local") setShown({ key, count: visible + PAGE_SIZE });
-    else if (mode === "server" && serverReady) {
+    if (mode === "local") {
+      if (moreTimer.current) return;
+      setLoadingMore(true);
+      moreTimer.current = setTimeout(() => {
+        moreTimer.current = 0;
+        setShown({ key, count: visible + PAGE_SIZE });
+        setLoadingMore(false);
+      }, LOCAL_MORE_MS);
+    } else if (mode === "server" && serverReady) {
       loadServer(server.page + 1, filtersRef.current);
     }
   }
@@ -435,6 +461,7 @@ export function useBookList({ load, filters, matches }) {
     // refreshing: a lista na tela esta sendo recarregada (esmaecer).
     refreshing: busy,
     loadingMore,
+    moreFailed,
     loadMore,
     reload,
     revalidate,

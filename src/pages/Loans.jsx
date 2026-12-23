@@ -28,6 +28,7 @@ import {
 import {
   formatStoredPhone,
   isLoanOverdue,
+  lastChargeText,
   nextChargeAt,
 } from "../utils/whatsapp.js";
 
@@ -219,19 +220,14 @@ function LoanCard({ loan, onOpen }) {
           </div>
 
           {/* Cobranca: so com o livro atrasado. Cobrado nos ultimos 30
-              dias: quem cobrou e quando. */}
+              dias (o aviso automatico conta): quem cobrou e quando. */}
           {late && loan.personPhone ? (
             <p
               className={"loancard__notice" + (chargeLocked ? "" : " is-late")}
             >
               <IconMessage width={14} height={14} aria-hidden="true" />
               {chargeLocked
-                ? "Cobrado" +
-                  (loan.overdueSentByName
-                    ? " por " + loan.overdueSentByName
-                    : "") +
-                  " em " +
-                  formatDate(loan.overdueSentAt)
+                ? lastChargeText(loan)
                 : charged
                   ? "Cobrar de novo"
                   : "Cobrar atraso"}
@@ -870,7 +866,8 @@ export default function Loans() {
             {/* Cobranca: so com o livro atrasado, com quem cobrou por ultimo.
                 O botao "Cobrar" SO abre a conversa da pessoa nas Conversas
                 (pages/Conversations.jsx): nenhuma mensagem pronta, nada sai
-                sozinho - quem cobra escreve. */}
+                sozinho - quem cobra escreve. Cobrado (ou avisado pelo
+                automatico) nos ultimos 30 dias: o botao fica bloqueado. */}
             {selectedLate ? (
               <div className="charge-box">
                 <div className="charge-box__text">
@@ -882,16 +879,10 @@ export default function Loans() {
                   </strong>
                   <span>
                     {selected.overdueSentAt
-                      ? "Cobrado" +
-                        (selected.overdueSentByName
-                          ? " por " + selected.overdueSentByName
-                          : "") +
-                        " em " +
-                        formatDate(selected.overdueSentAt) +
-                        "."
+                      ? lastChargeText(selected) + "."
                       : "Ninguém cobrou ainda."}
                     {selectedNextCharge
-                      ? " Próxima cobrança registrada a partir de " +
+                      ? " Nova cobrança liberada em " +
                         formatDate(selectedNextCharge) +
                         "."
                       : ""}
@@ -905,6 +896,7 @@ export default function Loans() {
                     type="button"
                     className="btn btn--primary btn--sm charge-box__btn"
                     onClick={() => navigate("/conversas?cobrar=" + selected._id)}
+                    disabled={Boolean(selectedNextCharge)}
                     aria-label={"Cobrar: abrir a conversa com " + selected.personName}
                   >
                     <IconMessage width={17} height={17} aria-hidden="true" />
