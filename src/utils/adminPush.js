@@ -15,6 +15,11 @@ import { pushSupport } from "./returnAlert.js";
  * A inscricao do navegador e UMA so, dividida com o "Avise-me" do acervo:
  * desligar aqui so tira o aparelho da conta (nunca cancela a inscricao, o que
  * acabaria com os avisos de livro pedidos neste mesmo navegador).
+ *
+ * SAIR da biblioteca (ou a sessao vencer) NAO desliga nada: o aparelho
+ * continua recebendo o que o administrador escolheu, ate ele tocar em
+ * "Desligar neste aparelho", outra conta ativar neste navegador ou ele
+ * perder o acesso ao painel.
  */
 
 const BASE = "/api/notifications/push";
@@ -111,7 +116,7 @@ export async function currentSubscription() {
  * qualquer espera: o iPhone e o Chrome so mostram a pergunta logo apos um
  * toque). Devolve o que o servidor responde ({ kinds, devices }).
  */
-export async function enableAdminPush() {
+export async function enableAdminPush(account) {
   if (pushSupport() !== "ready") throw new AdminPushError("unsupported");
   let state = permissionState();
   if (state === "default") state = await askPermission();
@@ -123,25 +128,101 @@ export async function enableAdminPush() {
     withTimeout(navigator.serviceWorker.ready, WORKER_TIMEOUT_MS, "worker"),
   ]);
   const subscription = await ensureSubscription(registration, publicKey);
-  return api(BASE, { method: "POST", body: { subscription: subscription.toJSON() } });
+  const data = await api(BASE, {
+    method: "POST",
+    body: { subscription: subscription.toJSON() },
+  });
+  remember(account, subscription.endpoint);
+  return data;
 }
 
-/** Este aparelho recebe as notificacoes desta conta? */
-export async function adminPushActive() {
+// O que este navegador lembra de ter ligado: { account, endpoint }. Serve para
+// perceber que o navegador TROCOU a inscricao sozinho (ver keepAdminPush).
+const REMEMBER_KEY = "biblioteca_admpb_notificacoes";
+
+function remember(account, endpoint) {
+  try {
+    if (account && endpoint) {
+      localStorage.setItem(REMEMBER_KEY, JSON.stringify({ account: String(account), endpoint }));
+    } else {
+      localStorage.removeItem(REMEMBER_KEY);
+    }
+  } catch {
+    /* sem armazenamento: so nao religa sozinho */
+  }
+}
+
+function remembered() {
+  try {
+    return JSON.parse(localStorage.getItem(REMEMBER_KEY)) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Este aparelho recebe as notificacoes desta conta? { active, other }; other =
+ * recebe as de OUTRO administrador, que saiu sem desligar.
+ */
+export async function adminPushStatus() {
   const subscription = await currentSubscription();
-  if (!subscription) return false;
+  if (!subscription) return { active: false, other: false };
   const data = await api(BASE + "/status", {
     method: "POST",
     body: { endpoint: subscription.endpoint },
   });
-  return Boolean(data?.active);
+  return { active: Boolean(data?.active), other: Boolean(data?.other) };
 }
 
-/** Tira ESTE aparelho da conta (a inscricao do navegador continua). */
+/**
+ * Ao abrir o painel: de tempos em tempos o navegador troca (ou perde) a
+ * inscricao por conta propria, e o servidor ficaria mandando para um endereco
+ * que nao existe mais - as notificacoes parariam sem ninguem desligar. Se ESTA
+ * conta tinha ligado aqui e o endereco mudou, liga de novo, em silencio.
+ * Endereco igual: nada a fazer (inclusive se a pessoa tirou este aparelho da
+ * lista por outro - ai foi ela quem quis).
+ */
+export async function keepAdminPush(account) {
+  try {
+    if (!account || pushSupport() !== "ready" || permissionState() !== "granted") return;
+    const known = remembered();
+    const subscription = await currentSubscription();
+    if (!known) {
+      // Ligado antes de existir esta lembranca: anota.
+      if (!subscription) return;
+      const { active } = await adminPushStatus();
+      if (active) remember(account, subscription.endpoint);
+      return;
+    }
+    if (known.account !== String(account)) return;
+    if (subscription?.endpoint === known.endpoint) return;
+    if (subscription) {
+      const { active, other } = await adminPushStatus();
+      if (other) return;
+      if (active) {
+        remember(account, subscription.endpoint);
+        return;
+      }
+    }
+    await enableAdminPush(account);
+  } catch {
+    /* fica para a proxima vez que o painel abrir */
+  }
+}
+
+/**
+ * Desliga as notificacoes do painel NESTE aparelho, sejam desta conta ou de
+ * quem saiu sem desligar (a inscricao do navegador continua).
+ */
 export async function disableAdminPush() {
   const subscription = await currentSubscription();
   if (!subscription) return null;
-  return api(BASE + "/cancel", { method: "POST", body: { endpoint: subscription.endpoint } });
+  const data = await api(BASE + "/cancel", {
+    method: "POST",
+    body: { endpoint: subscription.endpoint },
+  });
+  remember(null);
+  return data;
 }
 
 /** Tira um aparelho da lista (pelo id; pode ser outro aparelho). */
@@ -151,26 +232,6 @@ export function removeAdminDevice(deviceId) {
 
 export function sendAdminTest() {
   return api(BASE + "/test", { method: "POST" });
-}
-
-/**
- * Ao SAIR da biblioteca: este aparelho deixa de receber as notificacoes da
- * conta (quem entrar depois neste navegador nao recebe as de outra pessoa).
- * Leva no maximo ~2 s e nunca falha: o pedido sai com o token de agora,
- * antes de a sessao ser apagada.
- */
-export async function forgetThisDevice() {
-  try {
-    const subscription = await withTimeout(currentSubscription(), 2000, "worker");
-    if (!subscription) return;
-    api(BASE + "/cancel", {
-      method: "POST",
-      body: { endpoint: subscription.endpoint },
-      redirectOnExpired: false,
-    }).catch(() => {});
-  } catch {
-    /* sem como saber: segue saindo */
-  }
 }
 
 /** Texto para a pessoa ler, a partir do erro. */

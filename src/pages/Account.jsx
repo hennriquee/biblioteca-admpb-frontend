@@ -8,7 +8,7 @@ import PhotoPicker from "../components/PhotoPicker.jsx";
 import ChurchAddressFields from "../components/ChurchAddressFields.jsx";
 import FormSkeleton from "../components/FormSkeleton.jsx";
 import { IconEye, IconEyeOff } from "../components/Icons.jsx";
-import { churchBody, churchError, churchForm } from "../utils/church.js";
+import { churchBody, churchForm, EXTERNAL_LABEL } from "../utils/church.js";
 import { isValidPhoneNumber } from "libphonenumber-js";
 
 // As dicas embaixo dos campos: a sombra de carregamento usa o mesmo texto.
@@ -80,11 +80,6 @@ export default function Account() {
       notify("WhatsApp inválido. Confira o país, o DDD e o número.", "error");
       return;
     }
-    const missing = churchError(form);
-    if (missing) {
-      notify(missing, "error");
-      return;
-    }
     if (form.password && form.password.length < 6) {
       notify("A senha precisa ter pelo menos 6 caracteres.", "error");
       return;
@@ -151,7 +146,7 @@ export default function Account() {
           label="Carregando a sua conta…"
           fields={6}
           hints={{ 1: PHONE_HINT, 5: PASSWORD_HINT }}
-          checks={[2]}
+          checks={{ 2: EXTERNAL_LABEL }}
           tall={[3]}
         />
       ) : null}

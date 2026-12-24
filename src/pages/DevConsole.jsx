@@ -5,6 +5,7 @@ import { useToast } from "../components/Toast.jsx";
 import Modal from "../components/Modal.jsx";
 import Confirm from "../components/Confirm.jsx";
 import Avatar from "../components/Avatar.jsx";
+import ChurchLine from "../components/ChurchLine.jsx";
 import PhoneInput from "../components/PhoneInput.jsx";
 import PhotoPicker from "../components/PhotoPicker.jsx";
 import ChurchAddressFields from "../components/ChurchAddressFields.jsx";
@@ -20,7 +21,7 @@ import {
   IconUser,
 } from "../components/Icons.jsx";
 import { hasAllWords, normalizeText } from "../utils/bookFilter.js";
-import { churchBody, churchError, churchForm } from "../utils/church.js";
+import { churchBody, churchForm } from "../utils/church.js";
 import { formatStoredPhone } from "../utils/whatsapp.js";
 import { isValidPhoneNumber } from "libphonenumber-js";
 import { useRefresh } from "../utils/refresh.js";
@@ -130,6 +131,18 @@ export default function DevConsole() {
   // Trava contra o clique duplo (dois toques rapidos no "Salvar" disparam duas
   // vezes antes de o botao desabilitar).
   const savingRef = useRef(false);
+  // Muda a cada janela aberta ou fechada: a resposta de um salvamento lento so
+  // fecha a janela se ela ainda for a mesma de quando ele saiu (senao fecharia
+  // a de outra pessoa, com o que ja foi digitado nela).
+  const openingRef = useRef(0);
+
+  function changeModal(setModal, value) {
+    openingRef.current += 1;
+    savingRef.current = false;
+    setSaving(false);
+    setWarning(null);
+    setModal(value);
+  }
 
   const load = useCallback(async () => {
     const requestId = ++requestRef.current;
@@ -165,31 +178,37 @@ export default function DevConsole() {
     };
   }, [people, term]);
 
-  // Roda a acao, avisa na tela e recarrega as duas listas.
-  async function run(action, successMessage) {
+  // Roda a acao, avisa na tela e recarrega as duas listas. Devolve true se deu
+  // certo E a janela ainda e a mesma (so ai quem chamou pode fecha-la).
+  async function run(action, successMessage, personName) {
     if (savingRef.current) return false;
     savingRef.current = true;
     setSaving(true);
+    const opening = openingRef.current;
     try {
       await action();
       notify(successMessage, "success");
       await load();
-      return true;
+      return opening === openingRef.current;
     } catch (err) {
-      notify(err.message, "error");
+      // Janela ja fechada: diz de quem e o erro.
+      const late = opening !== openingRef.current;
+      notify((late ? personName + ": " : "") + err.message, "error");
       return false;
     } finally {
-      savingRef.current = false;
-      setSaving(false);
+      if (opening === openingRef.current) {
+        savingRef.current = false;
+        setSaving(false);
+      }
     }
   }
 
   function openCreatePerson() {
-    setPersonForm({ ...emptyPerson });
+    changeModal(setPersonForm, { ...emptyPerson });
   }
 
   function openEditPerson(person) {
-    setPersonForm({
+    changeModal(setPersonForm, {
       ...emptyPerson,
       _id: person._id,
       code: person.code,
@@ -213,15 +232,11 @@ export default function DevConsole() {
       notify("WhatsApp inválido. Confira o país, o DDD e o número.", "error");
       return;
     }
-    const missing = churchError(form);
-    if (missing) {
-      notify(missing, "error");
-      return;
-    }
 
     if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
+    const opening = openingRef.current;
     try {
       const body = {
         fullName: form.fullName,
@@ -239,19 +254,28 @@ export default function DevConsole() {
         await api("/api/dev/people", { method: "POST", body });
         notify("Pessoa cadastrada.", "success");
       }
-      setPersonForm(null);
-      setWarning(null);
+      if (opening === openingRef.current) changeModal(setPersonForm, null);
       await load();
     } catch (err) {
       const code = err instanceof ApiError ? err.payload?.code : null;
-      if (["PERSON_NAME_EXISTS", "PERSON_PHONE_EXISTS"].includes(code)) {
+      if (opening !== openingRef.current) {
+        notify(
+          "O cadastro de " +
+            form.fullName.trim() +
+            " não foi salvo. " +
+            err.message,
+          "error",
+        );
+      } else if (["PERSON_NAME_EXISTS", "PERSON_PHONE_EXISTS"].includes(code)) {
         setWarning(err.payload);
       } else {
         notify(err.message, "error");
       }
     } finally {
-      savingRef.current = false;
-      setSaving(false);
+      if (opening === openingRef.current) {
+        savingRef.current = false;
+        setSaving(false);
+      }
     }
   }
 
@@ -280,8 +304,9 @@ export default function DevConsole() {
           body: { username, password },
         }),
       person.fullName + " agora é administrador(a).",
+      person.fullName,
     );
-    if (done) setPromote(null);
+    if (done) changeModal(setPromote, null);
   }
 
   async function saveCredentials(event) {
@@ -304,8 +329,9 @@ export default function DevConsole() {
           body,
         }),
       password ? "Senha trocada." : "Usuário trocado.",
+      person.fullName,
     );
-    if (done) setCredentials(null);
+    if (done) changeModal(setCredentials, null);
   }
 
   async function demote() {
@@ -315,6 +341,7 @@ export default function DevConsole() {
       () =>
         api("/api/dev/people/" + person._id + "/admin", { method: "DELETE" }),
       person.fullName + " não é mais administrador(a).",
+      person.fullName,
     );
   }
 
@@ -376,7 +403,12 @@ export default function DevConsole() {
         </div>
 
         {people === null && !error ? (
-          <ListSkeleton label="Carregando o cadastro…" variant="people" />
+          <ListSkeleton
+            label="Carregando o cadastro…"
+            variant="people"
+            lines={2}
+            actions
+          />
         ) : null}
 
         {error && people === null ? (
@@ -433,41 +465,45 @@ export default function DevConsole() {
                             ? " · " + formatStoredPhone(person.phone)
                             : ""}
                         </small>
-                        {person.external ? (
-                          <small title={person.church}>
-                            <span className="chip chip--external">externo</span>{" "}
-                            {person.church}
-                          </small>
-                        ) : null}
+                        <ChurchLine person={person} />
                       </span>
                       <span className="devrow__actions">
                         <button
                           type="button"
                           className="btn btn--ghost btn--sm"
+                          aria-label="Editar ficha"
                           onClick={() => openEditPerson(person)}
                         >
                           <IconEdit width={15} height={15} />
-                          Editar ficha
+                          <span>
+                            Editar<i className="devrow__more"> ficha</i>
+                          </span>
                         </button>
                         <button
                           type="button"
                           className="btn btn--ghost btn--sm"
+                          aria-label="Login e senha"
                           onClick={() =>
-                            setCredentials({
+                            changeModal(setCredentials, {
                               person,
                               username: person.username || "",
                               password: "",
                             })
                           }
                         >
-                          Login e senha
+                          <span>
+                            Login<i className="devrow__more"> e senha</i>
+                          </span>
                         </button>
                         <button
                           type="button"
                           className="btn btn--danger btn--sm"
+                          aria-label="Desfazer admin"
                           onClick={() => setConfirmDemote(person)}
                         >
-                          Desfazer admin
+                          <span>
+                            Desfazer<i className="devrow__more"> admin</i>
+                          </span>
                         </button>
                       </span>
                     </li>
@@ -520,27 +556,29 @@ export default function DevConsole() {
                           {" · "}
                           {person.loansCount} empréstimo(s)
                         </small>
-                        {person.external ? (
-                          <small title={person.church}>
-                            <span className="chip chip--external">externo</span>{" "}
-                            {person.church}
-                          </small>
-                        ) : null}
+                        <ChurchLine person={person} />
                       </span>
                       <span className="devrow__actions">
                         <button
                           type="button"
                           className="btn btn--ghost btn--sm"
+                          aria-label="Editar ficha"
                           onClick={() => openEditPerson(person)}
                         >
                           <IconEdit width={15} height={15} />
-                          Editar ficha
+                          <span>
+                            Editar<i className="devrow__more"> ficha</i>
+                          </span>
                         </button>
                         <button
                           type="button"
                           className="btn btn--primary btn--sm"
                           onClick={() =>
-                            setPromote({ person, username: "", password: "" })
+                            changeModal(setPromote, {
+                              person,
+                              username: "",
+                              password: "",
+                            })
                           }
                         >
                           Tornar admin
@@ -559,7 +597,7 @@ export default function DevConsole() {
           endereco e foto. Login e senha nao entram aqui - sao os dois modais de baixo. */}
       <Modal
         open={Boolean(personForm)}
-        onClose={() => setPersonForm(null)}
+        onClose={() => changeModal(setPersonForm, null)}
         title={
           personForm?._id
             ? "Editar ficha" +
@@ -572,7 +610,7 @@ export default function DevConsole() {
             <button
               type="button"
               className="btn btn--ghost"
-              onClick={() => setPersonForm(null)}
+              onClick={() => changeModal(setPersonForm, null)}
             >
               Cancelar
             </button>
@@ -710,7 +748,7 @@ export default function DevConsole() {
       {/* Tornar administrador: login e senha sao obrigatorios */}
       <Modal
         open={Boolean(promote)}
-        onClose={() => setPromote(null)}
+        onClose={() => changeModal(setPromote, null)}
         title="Tornar administrador(a)"
         size="sm"
         footer={
@@ -718,7 +756,7 @@ export default function DevConsole() {
             <button
               type="button"
               className="btn btn--ghost"
-              onClick={() => setPromote(null)}
+              onClick={() => changeModal(setPromote, null)}
             >
               Cancelar
             </button>
@@ -785,7 +823,7 @@ export default function DevConsole() {
       {/* Trocar login/senha de quem ja e administrador */}
       <Modal
         open={Boolean(credentials)}
-        onClose={() => setCredentials(null)}
+        onClose={() => changeModal(setCredentials, null)}
         title="Login e senha"
         size="sm"
         footer={
@@ -793,7 +831,7 @@ export default function DevConsole() {
             <button
               type="button"
               className="btn btn--ghost"
-              onClick={() => setCredentials(null)}
+              onClick={() => changeModal(setCredentials, null)}
             >
               Cancelar
             </button>

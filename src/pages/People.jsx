@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { useToast } from "../components/Toast.jsx";
 import Confirm from "../components/Confirm.jsx";
 import Avatar from "../components/Avatar.jsx";
+import ChurchLine from "../components/ChurchLine.jsx";
 import PersonFormModal from "../components/PersonFormModal.jsx";
 import ListSkeleton from "../components/ListSkeleton.jsx";
 import { IconEdit, IconPlus, IconSearch } from "../components/Icons.jsx";
@@ -80,6 +81,9 @@ export default function People() {
   const [confirmDelete, setConfirmDelete] = useState(null);
 
   const requestRef = useRef(0);
+  // Muda a cada ficha aberta ou fechada: uma exclusao que demora so fecha a
+  // ficha se ela ainda for a mesma.
+  const openingRef = useRef(0);
 
   const load = useCallback(async () => {
     const requestId = ++requestRef.current;
@@ -116,12 +120,19 @@ export default function People() {
   // pessoa edita a sua ficha em "Minha conta".
   const isMe = (person) => String(person._id) === String(user?.id);
 
+  function closeModal() {
+    openingRef.current += 1;
+    setModalOpen(false);
+  }
+
   function openCreate() {
+    openingRef.current += 1;
     setEditingPerson(null);
     setModalOpen(true);
   }
 
   function openEdit(person) {
+    openingRef.current += 1;
     setEditingPerson(person);
     setModalOpen(true);
   }
@@ -129,11 +140,12 @@ export default function People() {
   async function handleDelete() {
     const person = confirmDelete;
     setConfirmDelete(null);
+    const opening = openingRef.current;
     try {
       await api("/api/people/" + person._id, { method: "DELETE" });
       // Excluir so acontece de dentro do formulario de edicao: fecha-o
       // tambem, a pessoa nao existe mais para continuar editando.
-      setModalOpen(false);
+      if (opening === openingRef.current) closeModal();
       await load();
     } catch (err) {
       notify(err.message, "error");
@@ -246,13 +258,7 @@ export default function People() {
                       ? formatStoredPhone(person.phone)
                       : "sem WhatsApp"}
                   </small>
-                  {/* So quem e de fora: a igreja dos outros e sempre a nossa. */}
-                  {person.external ? (
-                    <small title={person.church}>
-                      <span className="chip chip--external">externo</span>{" "}
-                      {person.church}
-                    </small>
-                  ) : null}
+                  <ChurchLine person={person} />
                   {/* Quantas vezes a pessoa ja pegou livro (conta o que esta
                       em andamento tambem). Linha propria, como no Novo
                       emprestimo: no celular a linha do telefone e cortada com
@@ -326,9 +332,9 @@ export default function People() {
       <PersonFormModal
         open={modalOpen}
         person={editingPerson}
-        onClose={() => setModalOpen(false)}
-        onSaved={() => {
-          setModalOpen(false);
+        onClose={closeModal}
+        onSaved={(saved, stillOpen) => {
+          if (stillOpen) closeModal();
           load();
         }}
         onRequestDelete={(person) => setConfirmDelete(person)}

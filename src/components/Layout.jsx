@@ -6,9 +6,9 @@ import SettingsDrawer from "./SettingsDrawer.jsx";
 import NotificationBell from "./NotificationBell.jsx";
 import PickupReminders from "./PickupReminders.jsx";
 import { prefetchBookList } from "../hooks/useBookList.js";
+import { keepAdminPush } from "../utils/adminPush.js";
 import { useWhatsappUnread } from "../hooks/useWhatsappStatus.js";
 import { loadPanelBooks } from "../api/panelBooks.js";
-import { forgetThisDevice } from "../utils/adminPush.js";
 import {
   IconBooks,
   IconChat,
@@ -50,6 +50,12 @@ export default function Layout() {
   const { pathname } = useLocation();
   const [confirmExit, setConfirmExit] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // As notificacoes deste aparelho seguem ligadas mesmo se o navegador trocar a
+  // inscricao dele sozinho.
+  useEffect(() => {
+    keepAdminPush(user?.id);
+  }, [user?.id]);
 
   const isHome = pathname === "/inicio";
   // Mensagens do WhatsApp ainda nao lidas (a bolinha da aba "Conversas").
@@ -159,14 +165,12 @@ export default function Layout() {
       <Confirm
         open={confirmExit}
         title="Sair da biblioteca?"
-        message="Você precisará entrar de novo com usuário e senha."
+        message="Você precisará entrar de novo com usuário e senha. Se este aparelho recebe notificações, elas continuam chegando."
         confirmLabel="Sair"
         onCancel={() => setConfirmExit(false)}
-        onConfirm={async () => {
+        onConfirm={() => {
           setConfirmExit(false);
-          // Este aparelho deixa de receber as notificacoes desta conta (o
-          // pedido sai com o token de agora; espera no maximo ~2 s).
-          await forgetThisDevice();
+          // As notificacoes deste aparelho continuam (ver utils/adminPush.js).
           logout();
         }}
       />

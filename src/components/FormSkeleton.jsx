@@ -19,8 +19,8 @@
  *    texto fica invisivel, so para a sombra quebrar em duas linhas no celular
  *    onde a dica quebra - e o que faz o formulario entrar no lugar sem a tela
  *    dar um salto
- *  - checks: indices dos campos que levam embaixo uma caixinha de marcar
- *    (ex.: o "Externo" da igreja)
+ *  - checks: { indice do campo: texto } da caixinha de marcar que vem embaixo
+ *    (ex.: o "Externo" da igreja), invisivel pelo mesmo motivo
  *  - tall: indices dos campos de duas linhas (ex.: o endereco)
  *  - photo: desenhar a foto redonda no topo (padrao sim)
  */
@@ -28,7 +28,7 @@ export default function FormSkeleton({
   label = "Carregando…",
   fields = 4,
   hints = {},
-  checks = [],
+  checks = {},
   tall = [],
   photo = true,
 }) {
@@ -50,10 +50,12 @@ export default function FormSkeleton({
                 (tall.includes(index) ? " formskel__input--tall" : "")
               }
             />
-            {checks.includes(index) ? (
+            {checks[index] ? (
               <span className="formskel__check">
                 <span className="pubskel formskel__box" />
-                <span className="pubskel formskel__checktext" />
+                <span className="pubskel formskel__checktext">
+                  {checks[index]}
+                </span>
               </span>
             ) : null}
             {hints[index] ? (

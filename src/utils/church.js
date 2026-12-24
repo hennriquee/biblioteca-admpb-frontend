@@ -8,6 +8,12 @@
 // (O servidor tem a mesma constante em backend/src/services/people.js.)
 export const LOCAL_CHURCH = "ADMP Bairro Brasil";
 
+// No lugar do nome da igreja, nas listas, de quem e externo e nao tem igreja.
+export const NO_CHURCH = "sem igreja";
+
+// O texto da caixinha (a sombra de carregamento usa o mesmo).
+export const EXTERNAL_LABEL = "Externo (não é da nossa igreja)";
+
 export const MAX_CHURCH_LENGTH = 80;
 export const MAX_ADDRESS_LENGTH = 200;
 
@@ -19,14 +25,6 @@ export function churchForm(person) {
     church: person?.external ? person.church || "" : "",
     address: person?.address || "",
   };
-}
-
-// O que falta para salvar ("" = nada).
-export function churchError(form) {
-  if (form.external && !form.church.trim()) {
-    return "Informe de qual igreja a pessoa é.";
-  }
-  return "";
 }
 
 // A parte de igreja e endereco do pedido de salvar.

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { api } from "../api/client.js";
 import PersonFormModal from "./PersonFormModal.jsx";
 import Avatar from "./Avatar.jsx";
+import ChurchLine from "./ChurchLine.jsx";
 import { IconClose, IconPlus } from "./Icons.jsx";
 import { formatStoredPhone } from "../utils/whatsapp.js";
 
@@ -70,7 +71,10 @@ export default function PersonPicker({
   const items =
     showDropdown && suggestions.term === term ? suggestions.items : [];
 
-  function handleCreated(created) {
+  function handleCreated(created, stillOpen) {
+    // Fechou o cadastro enquanto salvava: a pessoa entrou no cadastro, mas nao
+    // e escolhida aqui sozinha (ja pode haver outra escolhida).
+    if (!stillOpen) return;
     setCreating(false);
     setQuery(created.fullName);
     onPick({ ...created, activeLoans: [] }, "created");
@@ -84,6 +88,7 @@ export default function PersonPicker({
           <strong title={picked.fullName}>
             {(picked.code ? "#" + picked.code + " " : "") + picked.fullName}
           </strong>
+          <ChurchLine person={picked} />
           <small>
             {picked.phone ? formatStoredPhone(picked.phone) : "sem WhatsApp"}
             {picked.activeLoans
@@ -173,6 +178,7 @@ export default function PersonPicker({
                       ? formatStoredPhone(person.phone)
                       : "sem WhatsApp"}
                   </small>
+                  <ChurchLine person={person} />
                   <small>
                     {person.activeLoans.length > 0
                       ? "está com " + person.activeLoans.join(", ")

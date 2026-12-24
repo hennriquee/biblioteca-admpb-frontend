@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.js";
+import { useAuth } from "../context/AuthContext.jsx";
 import { useToast } from "../components/Toast.jsx";
 import {
-  adminPushActive,
+  adminPushStatus,
   adminPushErrorMessage,
   disableAdminPush,
   enableAdminPush,
@@ -63,14 +64,23 @@ function supportText(support) {
 
 export default function NotificationSettings() {
   const { notify } = useToast();
+  const { user } = useAuth();
   const [support] = useState(() => pushSupport());
   // null = conferindo | true/false
   const [active, setActive] = useState(null);
+  // Este navegador recebe as de OUTRO administrador (saiu sem desligar).
+  const [other, setOther] = useState(false);
   const [prefs, setPrefs] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState("");
   const [deviceError, setDeviceError] = useState("");
   const mountedRef = useRef(true);
+
+  function showStatus(status) {
+    if (!mountedRef.current) return;
+    setActive(status.active);
+    setOther(status.other);
+  }
   // A ultima escolha enviada (respostas atrasadas de toques antigos nao
   // desfazem a escolha mais nova).
   const saveRef = useRef(0);
@@ -89,8 +99,8 @@ export default function NotificationSettings() {
     mountedRef.current = true;
     load();
     if (support === "ready") {
-      adminPushActive()
-        .then((value) => mountedRef.current && setActive(value))
+      adminPushStatus()
+        .then(showStatus)
         .catch(() => mountedRef.current && setActive(false));
     } else {
       setActive(false);
@@ -106,9 +116,10 @@ export default function NotificationSettings() {
     setDeviceError("");
     try {
       // (direto do toque: o navegador so mostra a pergunta logo depois dele)
-      const data = await enableAdminPush();
+      const data = await enableAdminPush(user?.id);
       if (!mountedRef.current) return;
       setActive(true);
+      setOther(false);
       if (data?.kinds) setPrefs({ kinds: data.kinds, devices: data.devices || [] });
       notify("Notificações ativadas neste aparelho.", "success");
     } catch (error) {
@@ -126,6 +137,7 @@ export default function NotificationSettings() {
       const data = await disableAdminPush();
       if (!mountedRef.current) return;
       setActive(false);
+      setOther(false);
       if (data?.kinds) setPrefs({ kinds: data.kinds, devices: data.devices || [] });
       notify("Este aparelho não recebe mais as notificações.", "success");
     } catch (error) {
@@ -159,7 +171,7 @@ export default function NotificationSettings() {
       if (!mountedRef.current) return;
       if (data?.kinds) setPrefs({ kinds: data.kinds, devices: data.devices || [] });
       // Pode ter sido este aparelho: confere de novo.
-      if (support === "ready") adminPushActive().then((v) => mountedRef.current && setActive(v)).catch(() => {});
+      if (support === "ready") adminPushStatus().then(showStatus).catch(() => {});
     } catch (error) {
       if (mountedRef.current) notify(error.message, "error");
     } finally {
@@ -221,7 +233,9 @@ export default function NotificationSettings() {
             <p className={"notifset__state" + (active ? " is-on" : "")} role="status">
               {active
                 ? "Ligadas: este aparelho recebe o que você marcar abaixo."
-                : blocked
+                : other
+                  ? "Este navegador está recebendo as notificações de outro administrador, que saiu sem desligar."
+                  : blocked
                   ? "As notificações deste site estão bloqueadas no navegador. Libere nas configurações do navegador (cadeado ao lado do endereço) e toque em “Ativar” de novo."
                   : "Desligadas neste aparelho."}
             </p>
@@ -236,9 +250,16 @@ export default function NotificationSettings() {
                   </button>
                 </>
               ) : (
-                <button type="button" className="btn btn--primary" onClick={turnOn} disabled={Boolean(busy)}>
-                  {busy === "on" ? "Ativando…" : "Ativar neste aparelho"}
-                </button>
+                <>
+                  <button type="button" className="btn btn--primary" onClick={turnOn} disabled={Boolean(busy)}>
+                    {busy === "on" ? "Ativando…" : other ? "Ativar para mim" : "Ativar neste aparelho"}
+                  </button>
+                  {other ? (
+                    <button type="button" className="btn btn--ghost-danger" onClick={turnOff} disabled={Boolean(busy)}>
+                      {busy === "off" ? "Desligando…" : "Desligar neste aparelho"}
+                    </button>
+                  ) : null}
+                </>
               )}
             </div>
           </>
@@ -249,7 +270,7 @@ export default function NotificationSettings() {
           </p>
         ) : null}
         <small className="field__hint">
-          Ao sair da biblioteca neste aparelho, ele deixa de receber as notificações da sua conta.
+          Mesmo saindo da biblioteca, as notificações continuam chegando neste aparelho. Para parar, use “Desligar neste aparelho” (num computador que outras pessoas usam, faça isso antes de sair).
         </small>
       </section>
 

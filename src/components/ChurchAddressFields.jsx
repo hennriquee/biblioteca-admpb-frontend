@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { flushSync } from "react-dom";
 import {
+  EXTERNAL_LABEL,
   LOCAL_CHURCH,
   MAX_ADDRESS_LENGTH,
   MAX_CHURCH_LENGTH,
@@ -12,8 +13,8 @@ import {
  * Minha conta e manutencao.
  *
  * A igreja comeca sendo a nossa e o campo fica travado. Marcar "Externo" abre
- * o campo, vazio e ja com o cursor, para digitar de qual igreja a pessoa e
- * (obrigatorio nesse caso). Desmarcar volta para a nossa.
+ * o campo, vazio e ja com o cursor, para digitar de qual igreja a pessoa e -
+ * ou deixar vazio, se nao for de nenhuma. Desmarcar volta para a nossa.
  *
  * Props:
  *  - idPrefix: diferencia os ids quando ha dois formularios na mesma pagina
@@ -48,7 +49,7 @@ export default function ChurchAddressFields({ idPrefix, form, onChange }) {
           maxLength={MAX_CHURCH_LENGTH}
           autoComplete="off"
           readOnly={!form.external}
-          required={form.external}
+          aria-describedby={form.external ? churchId + "-hint" : undefined}
           onChange={(event) => onChange({ church: event.target.value })}
         />
         <label className="field__check">
@@ -57,8 +58,13 @@ export default function ChurchAddressFields({ idPrefix, form, onChange }) {
             checked={form.external}
             onChange={toggleExternal}
           />
-          <span>Externo (é de outra igreja)</span>
+          <span>{EXTERNAL_LABEL}</span>
         </label>
+        {form.external ? (
+          <small id={churchId + "-hint"} className="field__hint">
+            Se a pessoa não é de nenhuma igreja, deixe o campo vazio.
+          </small>
+        ) : null}
       </div>
 
       <div className="field">

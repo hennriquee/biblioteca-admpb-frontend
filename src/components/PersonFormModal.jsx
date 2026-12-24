@@ -7,7 +7,7 @@ import PhoneInput from "./PhoneInput.jsx";
 import PhotoPicker from "./PhotoPicker.jsx";
 import ChurchAddressFields from "./ChurchAddressFields.jsx";
 import { formatBookTitle } from "../utils/bookTitle.js";
-import { churchBody, churchError, churchForm } from "../utils/church.js";
+import { churchBody, churchForm } from "../utils/church.js";
 import { isValidPhoneNumber } from "libphonenumber-js";
 
 const emptyForm = {
@@ -30,7 +30,10 @@ const emptyForm = {
  * person = null: cadastra uma pessoa nova (POST). person = {...}: edita essa
  * pessoa (PUT). onSaved(pessoa) recebe o registro salvo, do jeito que a API
  * devolve - quem chama decide o que fazer com ele (fechar e recarregar a
- * lista, ou selecionar a pessoa recem-criada num emprestimo).
+ * lista, ou selecionar a pessoa recem-criada num emprestimo). O segundo
+ * argumento, stillOpen, e false quando a janela foi fechada enquanto salvava
+ * (internet lenta): quem chama NAO deve fechar nada, porque a janela que esta
+ * aberta agora ja pode ser a de outra pessoa.
  */
 export default function PersonFormModal({
   open,
@@ -49,9 +52,14 @@ export default function PersonFormModal({
   // Trava contra o clique duplo: dois toques rapidos no "Salvar" disparam duas
   // vezes antes do botao desabilitar, e cadastrariam a pessoa duas vezes.
   const savingRef = useRef(false);
+  // Muda a cada vez que a janela abre ou fecha: a resposta de um salvamento so
+  // mexe na tela se a janela ainda for a mesma de quando ele saiu.
+  const openingRef = useRef(0);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
+    savingRef.current = false;
+    setSaving(false);
     setForm(
       person
         ? {
@@ -64,6 +72,9 @@ export default function PersonFormModal({
         : { ...emptyForm, fullName: initialFullName },
     );
     setWarning(null);
+    return () => {
+      openingRef.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, person]);
 
@@ -76,15 +87,12 @@ export default function PersonFormModal({
       notify("WhatsApp inválido. Confira o país, o DDD e o número.", "error");
       return;
     }
-    const missing = churchError(form);
-    if (missing) {
-      notify(missing, "error");
-      return;
-    }
 
     if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
+    const opening = openingRef.current;
+    const stillOpen = () => opening === openingRef.current;
     try {
       const body = {
         fullName: form.fullName,
@@ -100,10 +108,20 @@ export default function PersonFormModal({
         : await api("/api/people", { method: "POST", body });
 
       notify(person ? "Cadastro atualizado." : "Pessoa cadastrada.", "success");
-      setWarning(null);
-      onSaved(saved);
+      if (stillOpen()) setWarning(null);
+      onSaved(saved, stillOpen());
     } catch (err) {
-      if (
+      if (!stillOpen()) {
+        // A janela dela ja fechou: diz de quem e, para nao parecer que o erro
+        // e da ficha aberta agora.
+        notify(
+          "O cadastro de " +
+            form.fullName.trim() +
+            " não foi salvo. " +
+            err.message,
+          "error",
+        );
+      } else if (
         err instanceof ApiError &&
         ["PERSON_NAME_EXISTS", "PERSON_PHONE_EXISTS"].includes(
           err.payload?.code,
@@ -114,8 +132,10 @@ export default function PersonFormModal({
         notify(err.message, "error");
       }
     } finally {
-      savingRef.current = false;
-      setSaving(false);
+      if (stillOpen()) {
+        savingRef.current = false;
+        setSaving(false);
+      }
     }
   }
 
