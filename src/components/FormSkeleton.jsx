@@ -15,15 +15,21 @@
  * Props:
  *  - label: o texto de espera que fica embaixo
  *  - fields: quantos campos desenhar (padrao 4)
- *  - hints: indices dos campos (0 = o primeiro) que levam uma linha de dica
- *    embaixo, como os de verdade - e o que faz o formulario entrar no lugar
- *    sem a tela dar um salto
+ *  - hints: { indice do campo (0 = o primeiro): texto da dica de verdade }. O
+ *    texto fica invisivel, so para a sombra quebrar em duas linhas no celular
+ *    onde a dica quebra - e o que faz o formulario entrar no lugar sem a tela
+ *    dar um salto
+ *  - checks: indices dos campos que levam embaixo uma caixinha de marcar
+ *    (ex.: o "Externo" da igreja)
+ *  - tall: indices dos campos de duas linhas (ex.: o endereco)
  *  - photo: desenhar a foto redonda no topo (padrao sim)
  */
 export default function FormSkeleton({
   label = "Carregando…",
   fields = 4,
-  hints = [],
+  hints = {},
+  checks = [],
+  tall = [],
   photo = true,
 }) {
   return (
@@ -38,9 +44,20 @@ export default function FormSkeleton({
         {Array.from({ length: fields }, (_, index) => (
           <div key={index} className="formskel__field">
             <span className="pubskel formskel__label" />
-            <span className="pubskel formskel__input" />
-            {hints.includes(index) ? (
-              <span className="pubskel formskel__hint" />
+            <span
+              className={
+                "pubskel formskel__input" +
+                (tall.includes(index) ? " formskel__input--tall" : "")
+              }
+            />
+            {checks.includes(index) ? (
+              <span className="formskel__check">
+                <span className="pubskel formskel__box" />
+                <span className="pubskel formskel__checktext" />
+              </span>
+            ) : null}
+            {hints[index] ? (
+              <span className="pubskel formskel__hint">{hints[index]}</span>
             ) : null}
           </div>
         ))}

@@ -36,7 +36,8 @@ import { useRefresh } from "../utils/refresh.js";
  * (o servidor recusa o resto). Dar ou tirar o acesso ao painel e so na tela
  * de manutencao.
  *
- * O formulario de cadastrar/editar (foto, nome, WhatsApp) e o PersonFormModal -
+ * O formulario de cadastrar/editar (foto, nome, WhatsApp, igreja e endereco) e
+ * o PersonFormModal -
  * o mesmo que o "Cadastrar nova pessoa" do Novo emprestimo usa, para as duas
  * telas pedirem os mesmos dados da mesma forma (ver components/PersonFormModal.jsx).
  */
@@ -245,6 +246,13 @@ export default function People() {
                       ? formatStoredPhone(person.phone)
                       : "sem WhatsApp"}
                   </small>
+                  {/* So quem e de fora: a igreja dos outros e sempre a nossa. */}
+                  {person.external ? (
+                    <small title={person.church}>
+                      <span className="chip chip--external">externo</span>{" "}
+                      {person.church}
+                    </small>
+                  ) : null}
                   {/* Quantas vezes a pessoa ja pegou livro (conta o que esta
                       em andamento tambem). Linha propria, como no Novo
                       emprestimo: no celular a linha do telefone e cortada com

@@ -333,6 +333,37 @@ html[data-app="catalogo"] #root:empty {
 .field textarea {
   resize: vertical;
 }
+/* Campo travado: mostra o valor, mas nao e para digitar (ex.: a igreja de quem
+   nao e externo - components/ChurchAddressFields.jsx). */
+.field input.field__locked {
+  background: var(--surface-sunk);
+  color: var(--ink-soft);
+  cursor: default;
+}
+/* Caixinha de marcar embaixo de um campo. A linha inteira e clicavel, com
+   altura de dedo. */
+.field__check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: flex-start;
+  min-height: 40px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.field .field__check input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--clay);
+  cursor: pointer;
+}
+.field .field__check input:focus-visible {
+  outline: 2px solid var(--clay);
+  outline-offset: 2px;
+}
 
 .field-row {
   display: grid;
@@ -3136,26 +3167,50 @@ a.stat:active {
    e .field__hint, 0.83rem e 0.8rem com a entrelinha 1.55 do corpo). */
 .formskel__label {
   width: 128px;
-  height: 18px;
+  height: calc(0.83rem * 1.55);
   border-radius: 6px;
 }
-/* 51px e a altura do campo de verdade: 16px de texto x 1.55 de entrelinha,
+/* A altura do campo de verdade: 16px de texto x 1.55 de entrelinha (px, e nao
+   rem: o campo herda os 16px fixos do body e nao cresce com a fonte),
    mais os 12px de padding de cima e de baixo e 1px de borda em cada lado
    (.field input). Com a medida certa, o formulario entra no lugar do
    esqueleto sem a tela dar um salto. */
 .formskel__input {
   width: 100%;
-  height: 51px;
+  height: calc(16px * 1.55 + 26px);
   border-radius: var(--radius-sm);
 }
-.formskel__hint {
-  width: 72%;
+/* Campo de duas linhas (textarea do endereco). */
+.formskel__input--tall {
+  height: calc(16px * 3.1 + 26px);
+}
+/* A caixinha de marcar embaixo do campo: mesmas medidas do .field__check. */
+.formskel__check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+}
+.formskel__box {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+}
+.formskel__checktext {
+  width: 168px;
   height: 16px;
   border-radius: 6px;
 }
+.formskel__hint {
+  align-self: flex-start;
+  border-radius: 6px;
+  color: transparent;
+  font-size: 0.8rem;
+}
 .formskel__button {
   width: 100%;
-  height: 42px;
+  height: calc(0.85rem * 1.55 + 24px);
   border-radius: 999px;
 }
 
@@ -4261,6 +4316,15 @@ span.avatar--empty {
 .chip--admin {
   background: var(--clay-wash);
   color: var(--clay-strong);
+}
+/* Quem e de outra igreja (o nome dela vai do lado). */
+.chip--external {
+  background: var(--gold-wash);
+  color: var(--gold-strong);
+}
+.personrow__text small .chip--external {
+  padding: 1px 7px;
+  font-size: 0.6rem;
 }
 .chip--me {
   background: var(--surface-sunk);

@@ -7,6 +7,7 @@ import Confirm from "../components/Confirm.jsx";
 import Avatar from "../components/Avatar.jsx";
 import PhoneInput from "../components/PhoneInput.jsx";
 import PhotoPicker from "../components/PhotoPicker.jsx";
+import ChurchAddressFields from "../components/ChurchAddressFields.jsx";
 import ListSkeleton from "../components/ListSkeleton.jsx";
 import {
   IconEdit,
@@ -19,6 +20,7 @@ import {
   IconUser,
 } from "../components/Icons.jsx";
 import { hasAllWords, normalizeText } from "../utils/bookFilter.js";
+import { churchBody, churchError, churchForm } from "../utils/church.js";
 import { formatStoredPhone } from "../utils/whatsapp.js";
 import { isValidPhoneNumber } from "libphonenumber-js";
 import { useRefresh } from "../utils/refresh.js";
@@ -35,8 +37,8 @@ import { useRefresh } from "../utils/refresh.js";
  *  - trocar o login ou a senha de um administrador.
  *
  * E TAMBEM e a tela que cuida do CADASTRO de gente: cadastrar uma pessoa nova
- * e editar nome, WhatsApp e foto - de usuario e de administrador. As regras
- * sao as mesmas da tela "Usuarios" do painel (no servidor sao os MESMOS
+ * e editar nome, WhatsApp, igreja, endereco e foto - de usuario e de
+ * administrador. As regras sao as mesmas da tela "Usuarios" do painel (no servidor sao os MESMOS
  * tratadores, ver backend/src/routes/dev.js), com uma diferenca: aqui a ficha
  * de um administrador tambem pode ser corrigida, o que no painel so a propria
  * pessoa faz.
@@ -51,6 +53,7 @@ import { useRefresh } from "../utils/refresh.js";
 const emptyPerson = {
   fullName: "",
   phone: "",
+  ...churchForm(null), // igreja (comeca na nossa) e endereco
   photo: "", // data URI de uma foto nova, ainda nao enviada
   savedPhoto: "", // foto que ja esta salva
   removePhoto: false,
@@ -192,12 +195,13 @@ export default function DevConsole() {
       code: person.code,
       fullName: person.fullName,
       phone: person.phone || "",
+      ...churchForm(person),
       savedPhoto: person.photo || "",
     });
   }
 
-  // Cadastra ou edita a ficha (nome, WhatsApp e foto). Nao mexe em login nem
-  // em senha: isso e dos outros dois modais.
+  // Cadastra ou edita a ficha (nome, WhatsApp, igreja, endereco e foto). Nao
+  // mexe em login nem em senha: isso e dos outros dois modais.
   // force = true: quem esta usando confirmou o aviso de nome/WhatsApp repetido.
   async function savePerson(force) {
     const form = personForm;
@@ -209,6 +213,11 @@ export default function DevConsole() {
       notify("WhatsApp inválido. Confira o país, o DDD e o número.", "error");
       return;
     }
+    const missing = churchError(form);
+    if (missing) {
+      notify(missing, "error");
+      return;
+    }
 
     if (savingRef.current) return;
     savingRef.current = true;
@@ -217,6 +226,7 @@ export default function DevConsole() {
       const body = {
         fullName: form.fullName,
         phone: form.phone,
+        ...churchBody(form),
         force: Boolean(force),
       };
       if (form.photo) body.photo = form.photo;
@@ -351,7 +361,8 @@ export default function DevConsole() {
           administradores, na sessão deles, não conseguem tornar alguém
           administrador, desfazer isso nem trocar a senha de outra pessoa — só
           cuidar da própria conta. Daqui você também cadastra uma pessoa nova e
-          corrige nome, WhatsApp e foto de qualquer uma, administrador incluído.
+          corrige nome, WhatsApp, igreja, endereço e foto de qualquer uma,
+          administrador incluído.
         </p>
 
         <div className="searchbar">
@@ -365,7 +376,7 @@ export default function DevConsole() {
         </div>
 
         {people === null && !error ? (
-          <ListSkeleton label="Carregando o cadastro…" />
+          <ListSkeleton label="Carregando o cadastro…" variant="people" />
         ) : null}
 
         {error && people === null ? (
@@ -422,6 +433,12 @@ export default function DevConsole() {
                             ? " · " + formatStoredPhone(person.phone)
                             : ""}
                         </small>
+                        {person.external ? (
+                          <small title={person.church}>
+                            <span className="chip chip--external">externo</span>{" "}
+                            {person.church}
+                          </small>
+                        ) : null}
                       </span>
                       <span className="devrow__actions">
                         <button
@@ -469,8 +486,8 @@ export default function DevConsole() {
                 Quem pega livros emprestados. Tornar alguém administrador não
                 cria um cadastro novo: a mesma ficha (com o mesmo número, foto e
                 histórico) passa a ter um login e uma senha. "Editar ficha"
-                muda nome, WhatsApp e foto — nunca o número, que é o que
-                identifica a pessoa.
+                muda nome, WhatsApp, igreja, endereço e foto — nunca o número, que
+                é o que identifica a pessoa.
               </p>
               {users.length === 0 ? (
                 <p className="muted">
@@ -503,6 +520,12 @@ export default function DevConsole() {
                           {" · "}
                           {person.loansCount} empréstimo(s)
                         </small>
+                        {person.external ? (
+                          <small title={person.church}>
+                            <span className="chip chip--external">externo</span>{" "}
+                            {person.church}
+                          </small>
+                        ) : null}
                       </span>
                       <span className="devrow__actions">
                         <button
@@ -532,8 +555,8 @@ export default function DevConsole() {
         ) : null}
       </div>
 
-      {/* Cadastrar / editar a ficha de uma pessoa: nome, WhatsApp e foto.
-          Login e senha nao entram aqui - sao os dois modais de baixo. */}
+      {/* Cadastrar / editar a ficha de uma pessoa: nome, WhatsApp, igreja,
+          endereco e foto. Login e senha nao entram aqui - sao os dois modais de baixo. */}
       <Modal
         open={Boolean(personForm)}
         onClose={() => setPersonForm(null)}
@@ -631,6 +654,14 @@ export default function DevConsole() {
                 público não mostra o número.
               </small>
             </div>
+
+            <ChurchAddressFields
+              idPrefix="dev-person"
+              form={personForm}
+              onChange={(changes) =>
+                setPersonForm((form) => ({ ...form, ...changes }))
+              }
+            />
 
             {personForm._id ? (
               <p className="field__hint">

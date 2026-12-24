@@ -5,15 +5,21 @@ import { useToast } from "../components/Toast.jsx";
 import Confirm from "../components/Confirm.jsx";
 import PhoneInput from "../components/PhoneInput.jsx";
 import PhotoPicker from "../components/PhotoPicker.jsx";
+import ChurchAddressFields from "../components/ChurchAddressFields.jsx";
 import FormSkeleton from "../components/FormSkeleton.jsx";
 import { IconEye, IconEyeOff } from "../components/Icons.jsx";
+import { churchBody, churchError, churchForm } from "../utils/church.js";
 import { isValidPhoneNumber } from "libphonenumber-js";
+
+// As dicas embaixo dos campos: a sombra de carregamento usa o mesmo texto.
+const PHONE_HINT = "Fica só no painel: o acervo público não mostra o número.";
+const PASSWORD_HINT = "Pelo menos 6 caracteres.";
 
 /**
  * Minha conta (Configuracoes > Minha conta).
  *
  * Cada administrador edita AQUI so a propria conta: foto, nome, WhatsApp,
- * usuario e senha. Os outros administradores nao aparecem nesta tela (quem
+ * igreja, endereco, usuario e senha. Os outros administradores nao aparecem nesta tela (quem
  * quiser ve-los os encontra na lista de Usuarios, com o selo "admin"), e dar ou
  * tirar acesso ao painel nao se faz daqui: e da tela de manutencao.
  *
@@ -42,6 +48,7 @@ export default function Account() {
     return {
       fullName: me.fullName,
       phone: me.phone || "",
+      ...churchForm(me),
       username: me.username || "",
       password: "",
       photo: "", // data URI de uma foto nova, ainda nao enviada
@@ -73,6 +80,11 @@ export default function Account() {
       notify("WhatsApp inválido. Confira o país, o DDD e o número.", "error");
       return;
     }
+    const missing = churchError(form);
+    if (missing) {
+      notify(missing, "error");
+      return;
+    }
     if (form.password && form.password.length < 6) {
       notify("A senha precisa ter pelo menos 6 caracteres.", "error");
       return;
@@ -85,6 +97,7 @@ export default function Account() {
       const body = {
         fullName: form.fullName,
         phone: form.phone,
+        ...churchBody(form),
         username: form.username,
         force: Boolean(force),
       };
@@ -125,17 +138,21 @@ export default function Account() {
       <div className="page__head">
         <div>
           <h1>Minha conta</h1>
-          <p className="page__sub">Foto, nome, WhatsApp, usuário e senha</p>
+          <p className="page__sub">Foto, nome, WhatsApp, igreja, endereço, usuário e senha</p>
         </div>
       </div>
 
       {form === null && !error ? (
-        // A mesma forma do formulario que entra no lugar dele: 4 campos
-        // (nome, WhatsApp, usuario e senha), com dica embaixo do 2o e do 4o.
+        // A mesma forma do formulario que entra no lugar dele: 6 campos
+        // (nome, WhatsApp, igreja, endereco, usuario e senha), com dica embaixo
+        // do 2o e do 6o, a caixinha "Externo" embaixo do 3o e o 4o (endereco)
+        // com duas linhas.
         <FormSkeleton
           label="Carregando a sua conta…"
-          fields={4}
-          hints={[1, 3]}
+          fields={6}
+          hints={{ 1: PHONE_HINT, 5: PASSWORD_HINT }}
+          checks={[2]}
+          tall={[3]}
         />
       ) : null}
 
@@ -192,9 +209,15 @@ export default function Account() {
               onChange={(phone) => setForm((f) => ({ ...f, phone }))}
             />
             <small className="field__hint">
-              Fica só no painel: o acervo público não mostra o número.
+              {PHONE_HINT}
             </small>
           </div>
+
+          <ChurchAddressFields
+            idPrefix="account"
+            form={form}
+            onChange={(changes) => setForm((f) => ({ ...f, ...changes }))}
+          />
 
           <label className="field">
             <span>Usuário (para entrar no painel)</span>
@@ -239,7 +262,7 @@ export default function Account() {
                 )}
               </button>
             </div>
-            <small className="field__hint">Pelo menos 6 caracteres.</small>
+            <small className="field__hint">{PASSWORD_HINT}</small>
           </label>
 
           <button

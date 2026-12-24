@@ -5,19 +5,23 @@ import Modal from "./Modal.jsx";
 import Confirm from "./Confirm.jsx";
 import PhoneInput from "./PhoneInput.jsx";
 import PhotoPicker from "./PhotoPicker.jsx";
+import ChurchAddressFields from "./ChurchAddressFields.jsx";
 import { formatBookTitle } from "../utils/bookTitle.js";
+import { churchBody, churchError, churchForm } from "../utils/church.js";
 import { isValidPhoneNumber } from "libphonenumber-js";
 
 const emptyForm = {
   fullName: "",
   phone: "",
+  ...churchForm(null), // igreja (comeca na nossa) e endereco
   photo: "", // data URI de uma foto nova, ainda nao enviada
   savedPhoto: "", // foto que ja esta salva
   removePhoto: false,
 };
 
 /**
- * Formulario de cadastrar/editar pessoa (foto, nome, WhatsApp). E O MESMO
+ * Formulario de cadastrar/editar pessoa (foto, nome, WhatsApp, igreja e
+ * endereco). E O MESMO
  * formulario em dois lugares: a tela "Usuarios" (Configuracoes) e o
  * "Cadastrar nova pessoa" de dentro do Novo emprestimo - para as duas telas
  * pedirem exatamente os mesmos dados, da mesma forma, com as mesmas regras
@@ -54,6 +58,7 @@ export default function PersonFormModal({
             ...emptyForm,
             fullName: person.fullName,
             phone: person.phone || "",
+            ...churchForm(person),
             savedPhoto: person.photo || "",
           }
         : { ...emptyForm, fullName: initialFullName },
@@ -71,6 +76,11 @@ export default function PersonFormModal({
       notify("WhatsApp inválido. Confira o país, o DDD e o número.", "error");
       return;
     }
+    const missing = churchError(form);
+    if (missing) {
+      notify(missing, "error");
+      return;
+    }
 
     if (savingRef.current) return;
     savingRef.current = true;
@@ -79,6 +89,7 @@ export default function PersonFormModal({
       const body = {
         fullName: form.fullName,
         phone: form.phone,
+        ...churchBody(form),
         force: Boolean(force),
       };
       if (form.photo) body.photo = form.photo;
@@ -216,6 +227,12 @@ export default function PersonFormModal({
               trocou de número, basta corrigir aqui.
             </small>
           </div>
+
+          <ChurchAddressFields
+            idPrefix="person"
+            form={form}
+            onChange={(changes) => setForm((f) => ({ ...f, ...changes }))}
+          />
         </form>
       </Modal>
 
